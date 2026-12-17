@@ -6,6 +6,28 @@ on:
   pull_request:
 
 jobs:
+  changed-area-selector:
+    name: CI / Changed-area selector
+    runs-on: ubuntu-latest
+    outputs:
+      areas: ${{ steps.select.outputs.areas }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test changed-area selector
+        run: node --test scripts/__tests__/changed-area-selector.test.js
+      - name: Select changed test areas
+        id: select
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}"
+          AREAS=$(node scripts/changed-area-selector.js --base "$BASE" --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const r=JSON.parse(d);console.log(r.areas.join(","));});')
+          echo "areas=$AREAS" >> "$GITHUB_OUTPUT"
+          echo "Selected areas: $AREAS"
+
   backend:
     name: Backend tests
     runs-on: ubuntu-latest
@@ -212,51 +234,4 @@ jobs:
           retention-days: 30
 
   # ── Module map staleness (issue #464) ────────────────────────────────────
-  # Regenerates the contributor module map from .github/CODEOWNERS and the
-  # repository layout, then fails if the committed artifact is out of date.
-  # See docs/MODULE_MAP.md.
-  module-map:
-    name: Docs / module map
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm install --global npm@10.9.3
-      - run: npm ci --include=optional --no-audit --no-fund
-      - name: Run module map generator tests
-        run: npm run module-map:test
-      - name: Verify module map is not stale
-        run: npm run module-map:check
-
-  doc-link-audit:
-    name: Docs / link audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
-      - name: Run visual regression fixtures
-        env:
-          CI: "true"
-          TZ: UTC
-          LANG: en_US.UTF-8
-          LC_ALL: en_US.UTF-8
-        run: npx playwright test --config=frontend/playwright.visual.config.ts
-      - name: Upload visual diff artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: visual-regression-diffs
-          path: |
-            frontend/test-results
-            frontend/playwright-report
-          retention-days: 7
+  # Regenerates the contributor module map fro
