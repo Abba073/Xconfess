@@ -73,6 +73,38 @@ Authorization: Bearer <access_token>
 
 These return the current authenticated user profile. Use whichever route best fits your integration.
 
+## Account ownership boundaries
+
+Resources owned by an account (confessions, messages, notifications, exports,
+and account deletion jobs) are only returned to principals that are explicitly
+authorized for them. Every service that exposes owned resources declares the
+principals it supports, and requests from any other principal are rejected
+rather than silently returning data.
+
+### Supported principals
+
+| Principal | Description |
+|-----------|-------------|
+| `owner` | The authenticated account that owns the resource. |
+| `unrelated` | A different authenticated account that does not own the resource. |
+| `anonymous` | A request with no valid access token. |
+| `admin` | An authenticated account with the administrator role. |
+
+### Contract
+
+- `owner` — may read and mutate their own resources.
+- `unrelated` — must never receive another account's resource; the API responds
+  with `403 Forbidden` (or `404 Not Found` where existence must not be leaked).
+- `anonymous` — must never receive owned resources; the API responds with
+  `401 Unauthorized`.
+- `admin` — may access resources only where the service explicitly declares
+  administrator support; otherwise the same `403`/`404` rules apply.
+
+If a service does not declare a principal as supported, requests from that
+principal fail closed. Integrations should treat any `401`/`403`/`404` on an
+owned resource as an authorization boundary, not a transient error, and must
+not retry with a different principal's credentials.
+
 ## Cursor pagination contract
 
 List endpoints that support cursor pagination return a `nextCursor` token and
@@ -242,67 +274,4 @@ operate on the authenticated user only.
 
 ### Request deletion
 
-`POST /api/account/deletion`
-
-```json
-{
-  "reason": "Leaving the platform"
-}
-```
-
-Response:
-
-```json
-{
-  "state": "requested",
-  "jobId": "del_9f2c1a",
-  "gracePeriodSeconds": 604800,
-  "requestedAt": "2026-04-25T10:00:00.000Z",
-  "scheduledFor": null
-}
-```
-
-### Confirm deletion
-
-`POST /api/account/deletion/confirm`
-
-```json
-{
-  "confirmationToken": "del_9f2c1a"
-}
-```
-
-Confirmation is required before any data is touched. On success the job enters
-`grace_period` and `scheduledFor` is set to the end of the grace window.
-
-### Cancel deletion
-
-`POST /api/account/deletion/cancel`
-
-Cancellation is only accepted while the job is in `confirmed` or
-`grace_period`. Once `processing` begins, cancellation returns `409 Conflict`.
-
-### Status
-
-`GET /api/account/deletion`
-
-```json
-{
-  "state": "grace_period",
-  "jobId": "del_9f2c1a",
-  "gracePeriodSeconds": 604800,
-  "requestedAt": "2026-04-25T10:00:00.000Z",
-  "scheduledFor": "2026-05-02T10:00:00.000Z",
-  "retainedRecords": [
-    { "category": "financial", "reason": "legal_retention", "anonymized": true }
-  ]
-}
-```
-
-### Idempotency and observability
-
-Deletion requests are idempotent: repeating `POST /api/account/deletion` while a
-job is active returns the existing job rather than creating a new one. Every
-state transition is recorded with a timestamp so the user-facing s
-
-/* … truncated 3042 chars — edit only what you need near the top … */
+`POST /api/account/deleti
