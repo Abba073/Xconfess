@@ -73,6 +73,32 @@ Authorization: Bearer <access_token>
 
 These return the current authenticated user profile. Use whichever route best fits your integration.
 
+## Feature-flag lifecycle
+
+Optional server-side capabilities are gated by a validated feature-flag registry
+rather than ad-hoc environment checks. Each flag has typed metadata, a default
+state, and explicit rollout, kill-switch, and retirement semantics.
+
+### Contract
+
+- Flags are identified by bounded, stable identifiers (for example
+  `confession_anchoring`). Unknown flag identifiers fail validation and are
+  rejected rather than silently treated as disabled.
+- Security-sensitive flags (for example authentication or authorization
+  controls) are server-controlled only. Client-supplied headers, query
+  parameters, or request bodies can never override them.
+- Evaluation helpers resolve a flag's effective state from its metadata and
+  default behavior, honoring kill-switch and retirement states before rollout
+  percentages.
+- Logs reference flags by bounded identifier only; they never include raw
+  client input or unbounded values.
+
+### Integration guidance
+
+Clients should not attempt to toggle or infer server-side flags. Treat a
+disabled or retired capability as unavailable and surface a neutral message;
+do not retry with client-supplied overrides.
+
 ## Contract capability compatibility
 
 Optional Stellar features depend on capabilities that may not be present in the
@@ -223,59 +249,4 @@ a single attempt end to end.
 Each signal contributes a weighted score; the sum is clamped to `0–100`.
 
 | Signal              | Weight |
-|---------------------|--------|
-| `credential_stuffing` | 40 |
-| `impossible_travel`   | 35 |
-| `velocity`            | 20 |
-| `device_novelty`      | 15 |
-| `ip_novelty`          | 10 |
-
-Policy thresholds:
-
-- `score < 40` — allow, no challenge.
-- `40 ≤ score < 70` — require a step-up challenge (second factor).
-- `score ≥ 70` — block the attempt.
-
-### Step-up challenge flow
-
-When a login is challenged, the login response does not return an access token.
-Instead it returns a challenge that must be completed before a token is issued.
-
-`POST /api/auth/login` (challenged) response:
-
-```json
-{
-  "status": "step_up_required",
-  "requestId": "req_5b1e9c",
-  "challengeId": "chal_2f7a",
-  "riskScore": 55,
-  "signals": ["device_novelty", "ip_novelty"],
-  "expiresAt": "2026-04-25T10:05:00.000Z"
-}
-```
-
-Complete the challenge:
-
-`POST /api/auth/login/step-up`
-
-```json
-{
-  "challengeId": "chal_2f7a",
-  "code": "123456"
-}
-```
-
-On success the normal login response (with `access_token`) is returned. On
-failure the challenge can be retried until `expiresAt`, after which a new login
-attempt is required.
-
-Blocked attempts return `403 Forbidden`:
-
-```json
-{
-  "status": "blocked",
-  "requestId": "req_5b1e9c",
-  "riskScore": 80,
-  "signals": ["credential_stuffing", "velocity"]
-}
-```
+|-------
