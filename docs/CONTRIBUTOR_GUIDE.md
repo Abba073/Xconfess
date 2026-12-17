@@ -27,3 +27,13 @@ Run backend tests from the repository root:
 ```bash
 npm run backend:test
 ```
+
+## Local Webhook Delivery Test Receiver
+
+To validate webhook signatures, retries, and redaction locally without exposing a public endpoint or real user data, use the test-only receiver under `scripts/` together with the synthetic event fixtures in `xconfess-backend/test/`.
+
+- The receiver binds to `localhost` only in development and refuses to start when `NODE_ENV=production`.
+- Incoming deliveries are checked for a valid timestamp and replay protection; stale or replayed requests are rejected.
+- Fixtures are synthetic and require no production credentials, data, or network access.
+
+Run the receiver as part of the local test workflow before exercising webhook delivery tests.

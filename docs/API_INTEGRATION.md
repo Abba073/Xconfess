@@ -73,6 +73,46 @@ Authorization: Bearer <access_token>
 
 These return the current authenticated user profile. Use whichever route best fits your integration.
 
+## Local webhook delivery test receiver
+
+Contributors can validate webhook signatures, retry behavior, and payload
+redaction locally without exposing a public endpoint or using real user data.
+
+### Running the receiver
+
+```bash
+npm run webhook:receiver
+```
+
+The receiver is a **test-only** tool:
+
+- It binds only to `127.0.0.1` (localhost) and is never reachable from other
+  hosts.
+- It refuses to start when `NODE_ENV=production` (or when production mode is
+  otherwise detected), exiting with a non-zero status.
+- It uses synthetic event fixtures only; no production credentials, data, or
+  network access are required.
+
+### Signature and replay validation
+
+Incoming deliveries are validated before being accepted:
+
+- The `X-Webhook-Timestamp` header must be present and within the allowed
+  clock-skew window; stale or future timestamps are rejected.
+- The `X-Webhook-Signature` header must match the HMAC computed over the
+  timestamp and raw request body using the local test secret.
+- Each delivery carries a unique `X-Webhook-Id`; replayed IDs are rejected to
+  prevent duplicate processing.
+
+Rejected deliveries return `401 Unauthorized` (invalid signature or timestamp)
+or `409 Conflict` (replayed delivery) and are logged with secrets redacted.
+
+### Synthetic fixtures
+
+Synthetic event fixtures live alongside the receiver under `scripts/` and are
+loaded by the local test workflow. They contain only fake identifiers and
+placeholder values and must never be replaced with production data.
+
 ## Service-to-service authentication (internal jobs)
 
 Internal job callbacks and administrative automation authenticate with a
@@ -214,49 +254,6 @@ rather than silently returning data.
 | Principal | Description |
 |-----------|-------------|
 | `owner` | The authenticated account that owns the resource. |
-| `unrelated` | A different authenticated account that does not own the resource. |
-| `anonymous` | A request with no valid access token. |
-| `admin` | An authenticated account with the administrator role. |
+| `unrelated` | A different authenticated account
 
-### Contract
-
-- `owner` — may read and mutate their own resources.
-- `unrelated` — must never receive another account's resource; the API responds
-  with `403 Forbidden` (or `404 Not Found` where existence must not be leaked).
-- `anonymous` — must never receive owned resources; the API responds with
-  `401 Unauthorized`.
-- `admin` — may access resources only where the service explicitly declares
-  administrator support; otherwise the same `403`/`404` rules apply.
-
-If a service does not declare a principal as supported, requests from that
-principal fail closed. Integrations should treat any `401`/`403`/`404` on an
-owned resource as an authorization boundary, not a transient error, and must
-not retry with a different principal's credentials.
-
-## Cursor pagination contract
-
-List endpoints that support cursor pagination return a `nextCursor` token and
-accept it back via the `cursor` query parameter. Cursors are opaque, signed
-tokens bound to the ordering key and the requesting principal; clients must
-treat them as opaque strings and never construct or modify them.
-
-### Consistency semantics
-
-- Ordering is stable and deterministic (typically `createdAt DESC, id DESC`).
-- Records inserted **after** a page request are not retroactively included in
-  earlier pages; they appear on subsequent pages according to the ordering key.
-- Records deleted between page requests are skipped without shifting the
-  cursor position, so clients never see duplicates or skipped stable records.
-- A cursor that has been tampered with, is malformed, or is bound to a
-  different principal is rejected with `400 Bad Request`.
-- When no further records exist, the response returns an empty `items` array
-  and `nextCursor: null` (the terminal page).
-
-### Example
-
-`GET /api/confessions?limit=20&cursor=<nextCursor>`
-
-```json
-{
-  "items": [ { "id": 42, "createdAt": "2026-04-25T10:00:00.000Z" } ],
-  "nextCursor": "eyJpZCI6NDIsImNyZWF0ZWRBdCI6IjIwMjYtMDQtMjVUMTA6
+/* … truncated 2117 chars — edit only what you need near the top … */
