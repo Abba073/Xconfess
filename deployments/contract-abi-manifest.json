@@ -14,6 +14,13 @@
     "signature": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
   },
   "checksum_algorithm": "sha256",
+  "event_schema_doc": {
+    "source": "xconfess-contracts/abi-fixtures",
+    "output": "docs/contract-event-schema.md",
+    "deterministic": true,
+    "unknown_fields_policy": "preserve",
+    "version_change_policy": "document"
+  },
   "contracts": {
     "confession-anchor": {
       "version": "0.1.0",
@@ -32,6 +39,22 @@
         "get_event_schema_version",
         "get_error_registry_version",
         "get_upgrade_policy"
+      ],
+      "events": [
+        {
+          "name": "confession_anchored",
+          "topic_version": 1,
+          "payload_version": 1,
+          "topics": ["confession_anchored", "confession_id"],
+          "payload_fields": ["confession_id", "anchor_root", "timestamp"]
+        },
+        {
+          "name": "anchor_root_recorded",
+          "topic_version": 1,
+          "payload_version": 1,
+          "topics": ["anchor_root_recorded"],
+          "payload_fields": ["anchor_root", "timestamp"]
+        }
       ]
     },
     "confession-registry": {
@@ -49,6 +72,15 @@
         "get_total_count",
         "migrate",
         "schema_version"
+      ],
+      "events": [
+        {
+          "name": "confession_created",
+          "topic_version": 1,
+          "payload_version": 1,
+          "topics": ["confession_created", "confession_id"],
+          "payload_fields": ["confession_id", "author", "timestamp"]
+        }
       ]
     },
     "anonymous-tipping": {
@@ -68,6 +100,15 @@
         "unpause",
         "is_paused",
         "get_rate_limit_config"
+      ],
+      "events": [
+        {
+          "name": "tip_sent",
+          "topic_version": 1,
+          "payload_version": 1,
+          "topics": ["tip_sent", "recipient"],
+          "payload_fields": ["sender", "recipient", "amount", "nonce"]
+        }
       ]
     },
     "reputation-badges": {
@@ -83,6 +124,22 @@
         "get_badge",
         "adjust_reputation",
         "get_user_reputation"
+      ],
+      "events": [
+        {
+          "name": "badge_minted",
+          "topic_version": 1,
+          "payload_version": 1,
+          "topics": ["badge_minted", "user"],
+          "payload_fields": ["user", "badge_id", "timestamp"]
+        },
+        {
+          "name": "reputation_adjusted",
+          "topic_version": 1,
+          "payload_version": 1,
+          "topics": ["reputation_adjusted", "user"],
+          "payload_fields": ["user", "delta", "new_score"]
+        }
       ]
     }
   }
