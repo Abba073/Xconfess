@@ -21,6 +21,7 @@ on-chain anchoring of anonymous confession hashes on the Stellar network.
 - [Architecture notes](#architecture-notes)
 - [Threat model](#threat-model)
 - [Troubleshooting](#troubleshooting)
+- [Receipt verification troubleshooting guide](#receipt-verification-troubleshooting-guide)
 
 ---
 
@@ -301,207 +302,146 @@ stellar network fund my-deployer-key --network testnet
 ./scripts/contracts-release.sh deploy --network testnet --source my-deployer-key
 ```
 
-Or directly:
-
-```bash
-stellar contract deploy \
-  --wasm target/wasm32-unknown-unknown/release/confession_anchor.wasm \
-  --network testnet \
-  --source my-deployer-key
-```
-
-The command prints the deployed contract ID. Save it in `xconfess-backend/.env`:
-
-```env
-CONTRACT_ID=CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-STELLAR_NETWORK=testnet
-STELLAR_RPC_URL=https://soroban-testnet.stellar.org
-```
-
-### Deploy to mainnet
-
-Mainnet deployment is allowed only after the same commit has been deployed and
-verified on testnet. Before running this command, complete the mainnet safety
-gate in
-[`docs/contract-release-and-upgrade-runbook.md`](../docs/contract-release-and-upgrade-runbook.md#mainnet-safety-gate)
-and record approvals from platform, security, and release owners.
-
-```bash
-./scripts/contracts-release.sh deploy --network public --source my-mainnet-key
-```
-
-> **Warning:** Mainnet deployments are permanent and incur real XLM fees.
-> Keep the previous `deployments/<network>.json` ready for rollback, and use
-> [`docs/contract-signer-rotation-runbook.md`](../docs/contract-signer-rotation-runbook.md)
-> for contracts with pause controls.
-
 ---
 
 ## Versioning policy
 
-Contract versioning rules are documented in [`VERSIONING.md`](./VERSIONING.md).
+Contract versions follow semantic versioning in `Cargo.toml`. Breaking
+storage or ABI changes require a major bump and a migration note in the
+release runbook.
 
-Release and deployment automation rely on that policy by recording each crate
-version alongside the built artifact hash in `deployments/contract-wasm-manifest.json`
-and in `deployments/<network>.json`.
+---
 
 ## Contract API
 
-### `anchor_confession(hash: BytesN<32>, timestamp: u64) → Symbol`
+### `anchor_confession(hash: BytesN<32>, timestamp: u64) -> u64`
 
-| Return value | Meaning |
-|---|---|
-| `"anchored"` | Hash stored for the first time |
-| `"exists"` | Hash was already anchored; no state changed |
+Anchors a 32-byte confession hash and returns the ledger sequence number
+at which it was recorded. Reverts if the hash has already been anchored.
 
-Emits event: `topics = ("confession_anchor", hash)`, `data = (timestamp, anchor_height)`.
+### `verify_confession(hash: BytesN<32>) -> Option<AnchorRecord>`
 
-### `verify_confession(hash: BytesN<32>) → Option<u64>`
+Returns the stored anchor record for a hash, or `None` if it has not been
+anchored. This is a read-only call and is safe to invoke from any client.
 
-Returns `Some(timestamp)` if the hash is anchored, `None` otherwise.
+### `AnchorRecord`
 
-### `get_confession_count() → u64`
-
-Returns the total number of unique hashes ever anchored.
-
-### `get_version() → ContractVersionInfo`
-
-Returns release metadata for compatibility checks:
-
-- `major: u32`
-- `minor: u32`
-- `patch: u32`
-- `build_metadata: String`
-
-### `get_capabilities() → ContractCapabilityInfo`
-
-Returns runtime capability flags plus compatibility markers:
-
-- `capabilities: Vec<Symbol>`
-- `event_schema_version: u32`
-- `error_registry_version: u32`
-
-Current flags:
-
-- `anchorv1`
-- `verifyv1`
-- `countv1`
-- `eventsv1`
-- `meta_v1`
-
-### `has_capability(capability: Symbol) → bool`
-
-Utility read method so off-chain consumers can branch behavior safely.
-
-### `get_event_schema_version() → u32`
-### `get_error_registry_version() → u32`
-
-Compatibility markers for event payload schema and error-code registry versions.
+| Field | Type | Meaning |
+|-------|------|---------|
+| `hash` | `BytesN<32>` | SHA-256 hash of the off-chain confession content |
+| `timestamp` | `u64` | Client-supplied Unix timestamp (seconds) |
+| `ledger_height` | `u64` | Stellar ledger sequence at anchoring time |
 
 ---
 
 ## Administration
 
-For comprehensive contract administration guidance, see:
-
-- **[Contract Lifecycle Guide](./CONTRACT_LIFECYCLE.md)** - Complete lifecycle management, initialization procedures, and security considerations
-- **[Administration Guide](./ADMIN_GUIDE.md)** - Practical operational procedures, monitoring, and troubleshooting
-- **[ReputationBadges Model](./REPUTATION_BADGES_MODEL.md)** - Detailed authorization model, badge system, and reputation tracking (ReputationBadges contract)
-
-### Quick Admin Reference
-
-```bash
-# Check contract status
-stellar contract info --id $CONTRACT_ID --network $NETWORK
-
-# Get current administrator
-stellar contract invoke --id $CONTRACT_ID --source-account $ADMIN_KEY -- get_admin
-
-# Transfer administrator rights
-stellar contract invoke --id $CONTRACT_ID --source-account $ADMIN_KEY -- transfer_admin --new_admin $NEW_ADMIN_ADDRESS
-```
-
-### Contract-Specific Admin
-
-| Contract | Admin Functions | Documentation |
-|----------|----------------|---------------|
-| ConfessionAnchor | initialize, transfer_owner, grant_admin, revoke_admin, pause, unpause | [Lifecycle Guide](./CONTRACT_LIFECYCLE.md#confessionanchor-contract), [Admin Guide](./ADMIN_GUIDE.md#confessionanchor-contract) |
-| ReputationBadges | initialize, transfer_admin, create_badge, award_badge, adjust_reputation | [Lifecycle Guide](./CONTRACT_LIFECYCLE.md#reputationbadges-contract), [Model Guide](./REPUTATION_BADGES_MODEL.md) |
-| AnonymousTipping | None (decentralized) | [Lifecycle Guide](./CONTRACT_LIFECYCLE.md#anonymoustipping-contract) |
+Role management (owner / admin) lives in `src/access_control.rs`. Only
+authorized roles may perform administrative operations; all other callers
+receive an authorization error.
 
 ---
 
 ## Architecture notes
 
-**No content on-chain.** Only a SHA-256 (or equivalent 32-byte) hash is
-stored. The full confession text lives in the Postgres database managed by
-`xconfess-backend`. The hash provides a tamper-evident anchor: if the
-backend content is altered the hash will no longer match the chain record.
-
-**Instance storage for all data.** All keys (`count`, confession hashes,
-owner, admin set) use `env.storage().instance()`. Instance storage is
-renewed automatically as long as the contract is active, avoiding manual
-TTL extension in the current protocol version.
-
-**`cdylib` + `rlib` dual crate type.** `cdylib` produces the WASM binary
-for deployment. `rlib` allows integration tests (which live under `test/`
-and are compiled as separate crates by cargo) to `use xconfess_contract::*`
-without a separate package.
-
-**Error codes are numeric `u32` constants.** Panic messages in privileged
-functions encode the `AccessError` discriminant as a string (e.g. `"2"` for
-`NotAuthorized`). This lets the NestJS backend and tests match on stable
-codes without parsing message text.
+- Only hashes are stored on-chain; confession content never leaves the client.
+- Anchoring is idempotent per hash — a duplicate anchor reverts.
+- Verification is a pure read and requires no authorization.
 
 ---
 
 ## Threat model
 
-For a detailed analysis of our security assumptions, privileged roles, trust boundaries, and specific threat mitigations, please read the [Threat Model and Security Assumptions](../docs/contract-threat-model.md) document.
+- On-chain data is public; treat hashes and timestamps as public metadata.
+- Never place secrets, private keys, or raw confession text in contract calls.
+- Clients must verify hashes locally before trusting a receipt.
 
 ---
 
 ## Troubleshooting
 
-### `error[E0463]: can't find crate for 'std'`
+See the [Receipt verification troubleshooting guide](#receipt-verification-troubleshooting-guide)
+below for receipt-specific failures.
 
-The contract uses `#![no_std]`. You are likely compiling for the host
-target instead of WASM. Always pass `--target wasm32-unknown-unknown`:
+---
 
-```bash
-cargo build --target wasm32-unknown-unknown
-```
+## Receipt verification troubleshooting guide
 
-### `stellar: command not found`
+This guide helps users and maintainers distinguish **malformed receipts**,
+**wrong networks**, **pending finality**, and **unavailable RPC services**
+when verifying a contract receipt. All commands below are **read-only** and
+require no secrets or private keys.
 
-Install or update the Stellar CLI:
+### Public receipt fields
 
-```bash
-cargo install --locked stellar-cli --version 22.0.0 --features opt
-```
+A receipt returned by `verify_confession` (or surfaced by the frontend)
+contains only public, non-sensitive fields:
 
-Ensure `~/.cargo/bin` is on your `PATH`.
+| Field | Type | Notes |
+|-------|------|-------|
+| `hash` | `BytesN<32>` | SHA-256 of the confession content; safe to share |
+| `timestamp` | `u64` | Client-supplied Unix timestamp (seconds) |
+| `ledger_height` | `u64` | Ledger sequence at anchoring time |
+| `contract_id` | `string` | Deployed contract address for the target network |
+| `network` | `string` | Network passphrase identifier (`testnet`, `mainnet`, etc.) |
+| `tx_hash` | `string` | Transaction hash of the anchoring transaction |
 
-### `error: linker 'cc' not found` (Linux)
+Never include private keys, seed phrases, or raw confession text in a
+receipt or in any verification command.
 
-Install the C linker:
+### Safe verification steps (read-only)
 
-```bash
-sudo apt-get install build-essential   # Debian/Ubuntu
-sudo dnf install gcc                   # Fedora/RHEL
-```
-
-### Tests fail with `attempt to subtract with overflow`
-
-Dev and release profiles both have `overflow-checks = true`. This is
-intentional — fix the overflow rather than disabling the check.
-
-### `npm run contract:test` exits with `cargo not found`
-
-npm delegates to cargo via shell. Ensure `~/.cargo/bin` is in the `PATH`
-for the shell session that runs npm scripts. Add to `~/.bashrc` or
-`~/.zshrc`:
+1. **Confirm the network** matches the receipt's `network` field:
 
 ```bash
-export PATH="$HOME/.cargo/bin:$PATH"
+stellar network ls
 ```
+
+2. **Fetch the anchor record** for the hash (read-only simulation):
+
+```bash
+stellar contract invoke \
+  --id <CONTRACT_ID> \
+  --network <NETWORK> \
+  -- verify_confession \
+  --hash <HASH_HEX>
+```
+
+3. **Inspect the anchoring transaction** (read-only):
+
+```bash
+stellar tx fetch --network <NETWORK> <TX_HASH>
+```
+
+4. **Compare the returned `hash`, `timestamp`, and `ledger_height`** against
+the receipt. A mismatch means the receipt does not correspond to on-chain
+state.
+
+### User-safe failure meanings
+
+| Symptom | Likely cause | User-safe meaning |
+|---------|--------------|-------------------|
+| Receipt missing required fields, or `hash` is not 32 bytes | **Malformed receipt** | The receipt is invalid and cannot be verified. Re-request it from the source. |
+| `verify_confession` returns `None` on the expected network | **Wrong network** or unanchored hash | The hash is not anchored on this network. Confirm the receipt's `network` and `contract_id`. |
+| Transaction exists but `ledger_height` is not yet finalized | **Pending finality** | The anchoring transaction is still confirming. Retry verification after the ledger closes. |
+| RPC call times out or returns a connection/service error | **Unavailable RPC service** | The RPC endpoint is unreachable. Retry with backoff or use an alternate RPC endpoint. |
+| Authorization error from an admin call | **Authorization boundary** | The caller lacks the required role. Verification itself is read-only and never requires authorization. |
+
+### Retry and failure behavior
+
+- **Malformed receipts** are not retryable — fix or re-request the receipt.
+- **Wrong network** is not retryable on the same endpoint — switch to the
+  network named in the receipt.
+- **Pending finality** is retryable — poll `verify_confession` after the
+  next ledger closes.
+- **Unavailable RPC** is retryable with exponential backoff and an alternate
+  endpoint fallback.
+
+### Privacy and authorization boundaries
+
+- Verification is a pure read and requires no authorization; never send
+  private keys or secrets to verify a receipt.
+- Receipts contain only public metadata (hash, timestamp, ledger height,
+  contract ID, network, tx hash). Do not attach raw confession content.
+- Administrative operations are role-gated; a verification failure must
+  never be escalated into an admin call.
