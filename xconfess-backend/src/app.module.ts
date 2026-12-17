@@ -63,6 +63,7 @@ import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { RateLimitGuard } from './rate-limit/rate-limit.guard';
 import { OpsModule } from './ops/ops.module';
 import { TestingFixturesModule } from './testing-fixtures/testing-fixtures.module';
+import { ApiVersioningModule } from './api-versioning/api-versioning.module';
 
 @Module({
   imports: [
@@ -160,6 +161,7 @@ import { TestingFixturesModule } from './testing-fixtures/testing-fixtures.modul
     RateLimitModule,
     OpsModule,
     TestingFixturesModule,
+    ApiVersioningModule,
     HealthModule,
     AnalyticsModule,
     MediaModule,

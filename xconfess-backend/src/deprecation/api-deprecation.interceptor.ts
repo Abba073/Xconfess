@@ -12,6 +12,8 @@ import {
 } from './api-deprecated.decorator';
 import { ApiDeprecationTelemetryService } from './api-deprecation-telemetry.service';
 
+const LEGACY_API_SUNSET_DATE = '2027-12-17T00:00:00.000Z';
+
 @Injectable()
 export class ApiDeprecationInterceptor implements NestInterceptor {
   constructor(
@@ -20,15 +22,32 @@ export class ApiDeprecationInterceptor implements NestInterceptor {
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
-    const deprecationOptions = this.reflector.getAllAndOverride<DeprecationOptions>(
+    const explicitOptions = this.reflector.getAllAndOverride<DeprecationOptions>(
       API_DEPRECATED_KEY,
       [context.getHandler(), context.getClass()],
     );
+    const http = context.switchToHttp();
+    const request = http.getRequest();
+    const requestPath = (
+      request.originalUrl?.split('?')[0] ??
+      request.path ??
+      request.url ??
+      ''
+    ) as string;
+    const isLegacyRoute =
+      (requestPath === '/api' || requestPath.startsWith('/api/')) &&
+      !/^\/api\/v\d+(\/|$)/i.test(requestPath);
+    const deprecationOptions =
+      explicitOptions ??
+      (isLegacyRoute
+        ? {
+            sunsetDate: LEGACY_API_SUNSET_DATE,
+            alternativeRoute: requestPath.replace(/^\/api(?=\/|$)/, '/api/v1'),
+          }
+        : undefined);
 
     if (deprecationOptions) {
-      const http = context.switchToHttp();
       const response = http.getResponse();
-      const request = http.getRequest();
 
       // RFC 8594 Deprecation Header
       response.setHeader('Deprecation', 'true');
@@ -53,16 +72,21 @@ export class ApiDeprecationInterceptor implements NestInterceptor {
         response.setHeader('Link', links.join(', '));
       }
 
-      // Record deprecation usage telemetry asynchronously
-      const endpointPath = request.baseUrl ? `${request.baseUrl}${request.path}` : request.path || request.url;
-      const method = request.method || 'GET';
-      const userAgent = request.headers ? request.headers['user-agent'] : undefined;
+      if (explicitOptions) {
+        const endpointPath = request.baseUrl
+          ? `${request.baseUrl}${request.path}`
+          : request.path || request.url;
+        const method = request.method || 'GET';
+        const userAgent = request.headers
+          ? request.headers['user-agent']
+          : undefined;
 
-      this.telemetryService.recordUsage({
-        endpointPath,
-        method,
-        userAgent,
-      });
+        this.telemetryService.recordUsage({
+          endpointPath,
+          method,
+          userAgent,
+        });
+      }
     }
 
     return next.handle();

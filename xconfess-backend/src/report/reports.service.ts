@@ -4,9 +4,10 @@ import {
   NotFoundException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { Report, ReportStatus, ReportType } from '../admin/entities/report.entity'
 import { CreateReportDto } from './dto/create-report.dto';
 import { ResolveReportDto } from './dto/resolve-report.dto';
@@ -22,6 +23,7 @@ import {
   OutboxEvent,
   OutboxStatus,
 } from '../common/entities/outbox-event.entity';
+import { RequestTransactionService } from '../database/request-transaction/request-transaction.service';
 
 export const DUPLICATE_REPORT_MESSAGE =
   'You have already reported this confession within the last 24 hours.';
@@ -47,6 +49,8 @@ export class ReportsService {
     @InjectRepository(OutboxEvent)
     private readonly outboxRepository: Repository<OutboxEvent>,
     private readonly auditLogService: AuditLogService,
+    @Optional()
+    private readonly requestTransactionService?: RequestTransactionService,
   ) {}
 
   async createReport(
@@ -91,7 +95,7 @@ export class ReportsService {
 
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    return this.reportRepository.manager.transaction(async (manager) => {
+    const persistReport = async (manager: EntityManager) => {
       // 1️⃣ Ensure confession exists
       const confessionRepo = manager.getRepository(AnonymousConfession);
       const reportRepo = manager.getRepository(Report);
@@ -217,7 +221,11 @@ export class ReportsService {
       }
 
       return savedReport;
-    });
+    };
+
+    return this.requestTransactionService
+      ? this.requestTransactionService.executeInTransaction(persistReport)
+      : this.reportRepository.manager.transaction(persistReport);
   }
 
   private getRecipientEmail(anonymousUser: AnonymousUser): string | null {

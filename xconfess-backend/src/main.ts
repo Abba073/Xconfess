@@ -1,6 +1,10 @@
 ﻿import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import {
+  VERSION_NEUTRAL,
+  ValidationPipe,
+  VersioningType,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ThrottlerExceptionFilter } from './common/filters/throttler-exception.filter';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
@@ -13,6 +17,7 @@ import { RequestCancellationMiddleware } from './middleware/request-cancellation
 import { WebSocketAdapter } from './websocket/websocket.adapter';
 import { AppLogger } from './logger/logger.service';
 import { configureRequestBodyParsing } from './common/request-body-limits';
+import { getSharedValidationPipeOptions } from './common/validation/validation-pipe';
 
 import {
   cookieParserMiddleware,
@@ -225,12 +230,13 @@ async function bootstrap() {
     return next();
   });
   app.setGlobalPrefix('api');
+  app.enableVersioning({
+    type: VersioningType.URI,
+    defaultVersion: ['1', VERSION_NEUTRAL],
+  });
 
   app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-    }),
+    new ValidationPipe(getSharedValidationPipeOptions()),
   );
 
   app.useGlobalFilters(
