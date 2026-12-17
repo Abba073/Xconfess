@@ -400,3 +400,6 @@ When adding a new API endpoint, follow the [API endpoint contributor checklist](
 
 <!-- handsoff-issue-598 -->
 - #598: [Advanced] Add frontend tests for stale session responses after logout
+
+<!-- handsoff-issue-585 -->
+- #585: [Advanced] Add an operator-safe Soroban transaction inspection command
