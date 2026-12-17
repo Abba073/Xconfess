@@ -73,6 +73,51 @@ Authorization: Bearer <access_token>
 
 These return the current authenticated user profile. Use whichever route best fits your integration.
 
+## Service-to-service authentication (internal jobs)
+
+Internal job callbacks and administrative automation authenticate with a
+narrowly scoped **service credential** that is distinct from browser cookies
+and user JWTs. Service credentials are only accepted on internal job and
+administrative automation routes; they are rejected on all public user routes.
+
+### Credential contract
+
+- A service credential is presented via the `X-Service-Credential` header (or
+  `Authorization: Service <credential>`). It is never accepted from cookies.
+- Each credential carries an explicit set of **scopes** (for example
+  `jobs:callback`, `admin:automation`). The server verifies the required scope
+  for each operation; a credential lacking the operation's scope is rejected
+  with `403 Forbidden`.
+- Credentials are **rotatable**: a credential has a stable identifier plus a
+  secret, and rotation issues a new secret while the previous secret remains
+  valid only for a bounded overlap window. Clients should rotate proactively
+  and never reuse a retired secret.
+- Credentials include **replay protection**: each request must carry a unique
+  `X-Service-Nonce` and a `X-Service-Timestamp` within the allowed clock-skew
+  window. Replayed or stale requests are rejected with `401 Unauthorized`.
+- Credential values are never echoed in responses and are redacted from logs
+  under every failure path (invalid, expired, wrong scope, or replayed).
+
+### Example request
+
+```http
+POST /api/internal/jobs/callback
+X-Service-Credential: <service-credential>
+X-Service-Nonce: 8f2c1a9e-4b7d-4c1e-9a2f-1d3e5b7c9a01
+X-Service-Timestamp: 2026-04-25T10:00:00.000Z
+Content-Type: application/json
+```
+
+### Integration guidance
+
+- Never send a service credential to public user routes; the server rejects it
+  there and the rejection is logged with the credential redacted.
+- Treat `401`/`403` on a service route as an authentication/authorization
+  boundary, not a transient error, and do not retry with a different
+  credential's scopes.
+- Generate a fresh nonce per request; retrying a failed request requires a new
+  nonce and timestamp.
+
 ## Feature-flag lifecycle
 
 Optional server-side capabilities are gated by a validated feature-flag registry
@@ -214,39 +259,4 @@ treat them as opaque strings and never construct or modify them.
 ```json
 {
   "items": [ { "id": 42, "createdAt": "2026-04-25T10:00:00.000Z" } ],
-  "nextCursor": "eyJpZCI6NDIsImNyZWF0ZWRBdCI6IjIwMjYtMDQtMjVUMTA6MDA6MDAuMDAwWiJ9.sig"
-}
-```
-
-Terminal page:
-
-```json
-{
-  "items": [],
-  "nextCursor": null
-}
-```
-
-## Login anomaly detection and step-up challenges
-
-Login attempts are scored for risk. High-risk attempts require a second factor
-(step-up challenge) or are blocked, depending on the configured policy. Every
-anomaly and step-up event is correlated by a `requestId` so operators can trace
-a single attempt end to end.
-
-### Anomaly signals
-
-| Signal              | Description |
-|---------------------|-------------|
-| `credential_stuffing` | Many distinct accounts attempted from the same source in a short window. |
-| `impossible_travel`   | Two successful logins from geographically distant locations within an implausible time window. |
-| `velocity`            | Login attempt rate for an account or source exceeds the configured threshold. |
-| `device_novelty`      | Login from a device fingerprint not previously seen for the account. |
-| `ip_novelty`          | Login from an IP address/ASN not previously seen for the account. |
-
-### Risk scoring
-
-Each signal contributes a weighted score; the sum is clamped to `0–100`.
-
-| Signal              | Weight |
-|-------
+  "nextCursor": "eyJpZCI6NDIsImNyZWF0ZWRBdCI6IjIwMjYtMDQtMjVUMTA6
