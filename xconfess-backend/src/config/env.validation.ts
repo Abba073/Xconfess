@@ -149,6 +149,7 @@ export const envValidationSchema = Joi.object({
           return false;
         }
       });
+
       return valid ? value : helpers.error('string.outboundOrigins');
     })
     .messages({
@@ -399,6 +400,62 @@ export const envValidationSchema = Joi.object({
     .default(2000),
 
   // â”€â”€ Email (primary) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ---- Stellar anchor, saga, and event-range worker settings ----
+  STELLAR_RECONCILIATION_INTERVAL: Joi.string().default('*/15 * * * *'),
+  STELLAR_RECONCILIATION_MIN_AGE: Joi.number()
+    .integer()
+    .min(1)
+    .max(1440)
+    .default(5),
+  STELLAR_RECONCILIATION_MAX_RETRIES: Joi.number()
+    .integer()
+    .min(1)
+    .max(20)
+    .default(5),
+  STELLAR_RECONCILIATION_BACKOFF_BASE: Joi.number()
+    .integer()
+    .min(1)
+    .max(60)
+    .default(2),
+  STELLAR_SAGA_RECONCILIATION_INTERVAL: Joi.string().default('*/15 * * * *'),
+  STELLAR_SAGA_RECONCILIATION_BATCH_SIZE: Joi.number()
+    .integer()
+    .min(1)
+    .max(1000)
+    .default(50),
+  STELLAR_SAGA_RECONCILIATION_MAX_RETRIES: Joi.number()
+    .integer()
+    .min(1)
+    .max(20)
+    .default(5),
+  STELLAR_SAGA_RECONCILIATION_BACKOFF_BASE: Joi.number()
+    .integer()
+    .min(1)
+    .max(60)
+    .default(2),
+  STELLAR_EVENT_RANGE_VERIFY_ENABLED: Joi.string()
+    .valid('true', 'false')
+    .default('true'),
+  STELLAR_EVENT_RANGE_VERIFY_INTERVAL: Joi.string().default('*/30 * * * *'),
+  STELLAR_EVENT_RANGE_VERIFY_WINDOW: Joi.number()
+    .integer()
+    .min(1)
+    .max(1000)
+    .default(10),
+  STELLAR_EVENT_RANGE_MAX_REPROCESS_RANGES: Joi.number()
+    .integer()
+    .min(1)
+    .max(100)
+    .default(5),
+  STELLAR_EVENT_RANGE_MAX_LEDGERS_PER_RANGE: Joi.number()
+    .integer()
+    .min(1)
+    .max(10000)
+    .default(1000),
+  STELLAR_EVENT_RANGE_REPROCESS_ENABLED: Joi.string()
+    .valid('true', 'false')
+    .default('true'),
+
   MAIL_HOST: Joi.string().default('smtp.ethereal.email'),
   MAIL_PORT: Joi.number().port().default(587),
   MAIL_SECURE: Joi.string().valid('true', 'false').default('false'),
@@ -611,3 +668,37 @@ export const envValidationSchema = Joi.object({
         'REQUEST_MAX_NESTING_DEPTH must not exceed 32 levels of nesting.',
     }),
 }).options({ allowUnknown: true, abortEarly: false });
+
+const SECRET_ENV_NAME = /(secret|password|token|key|credential|private)/i;
+
+/**
+ * Validate environment values before the application starts and ensure startup
+ * diagnostics never echo configured secrets.
+ */
+export function validateEnvironment(
+  environment: Record<string, unknown>,
+): Record<string, unknown> {
+  const { error, value } = envValidationSchema.validate(environment, {
+    abortEarly: false,
+  });
+
+  if (!error) return value;
+
+  const secretValues = Object.entries(environment).flatMap(([name, value]) =>
+    SECRET_ENV_NAME.test(name) && typeof value === 'string' && value
+      ? [value]
+      : [],
+  );
+  const diagnostics = error.details.map((detail) => {
+    const field = detail.path.map(String).join('.');
+    if (SECRET_ENV_NAME.test(field)) return `${field}: invalid configuration`;
+
+    return secretValues.reduce(
+      (safeMessage, secret) =>
+        safeMessage.split(secret).join('[REDACTED]'),
+      detail.message,
+    );
+  });
+
+  throw new Error(`Configuration validation failed: ${diagnostics.join('; ')}`);
+}
