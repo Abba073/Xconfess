@@ -63,14 +63,21 @@ Regenerate whenever you:
 
 ## How drift detection works
 
-`scripts/check-openapi-drift.sh` runs four checks:
+`scripts/check-openapi-drift.sh` runs five checks:
 
 1. **Snapshot exists** — the `.api-snapshot.json` file is present.
-2. **Generated files exist** — `types.ts`, `api.ts`, and `index.ts` are present.
+2. **Generated files** — if generated files exist, all three (`types.ts`,
+   `api.ts`, and `index.ts`) must be present. They are intentionally ignored by
+   Git, so a clean-checkout CI run validates the checked-in consumer contract
+   fixtures instead of requiring generated files.
 3. **Route count consistency** — counts `@Get()`, `@Post()`, etc. decorators in all
    `*.controller.ts` files and compares against the snapshot's `controllerRouteCount`.
    A mismatch means a route was added or removed without regenerating.
-4. **Freshness check** — warns (but does not fail) if any controller file is newer
+4. **Contract source fingerprints** — checks the backend response/DTO and frontend
+   consumer files for auth, feed, messages, notifications, exports, and Stellar.
+   Any change requires reviewing the checked-in fixtures and refreshing the
+   snapshot; this makes an unreviewed consumer contract change fail CI.
+5. **Freshness check** — warns (but does not fail) if any controller file is newer
    than the generated `api.ts`.
 
 The script is intentionally conservative in CI: it does not start the backend to
@@ -79,15 +86,17 @@ the committed artifacts are internally consistent with the source.
 
 ## CI integration
 
-The drift check runs as part of `npm run ci:contract` via the contracts job in
-`.github/workflows/ci.yml`. A failed check blocks merging.
+The backend CI job runs `bash scripts/check-openapi-drift.sh` and the
+`OpenApiContractValidator` fixture suite. The suite covers auth, feed, messages,
+notifications, exports, Stellar responses, nullable fields, and the standardized
+error envelope from a clean checkout. A failed check blocks merging.
 
-To add it to the apps job, append to `.github/workflows/ci.yml`:
-
-```yaml
-- name: Check OpenAPI artifact drift
-  run: bash scripts/check-openapi-drift.sh
-```
+When changing a consumer-facing API, update the hand-maintained fixtures in
+`xconfess-backend/src/common/validation/api-contracts.fixture.ts` alongside the
+backend/client contract change, then run `bash scripts/check-openapi-drift.sh
+--update-snapshot` after reviewing the diff. The contract test reads only
+checked-in files, so it does not depend on generated client artifacts or a
+running backend in a clean checkout.
 
 ## Contract ABI drift (Soroban)
 

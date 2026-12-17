@@ -73,6 +73,100 @@ Authorization: Bearer <access_token>
 
 These return the current authenticated user profile. Use whichever route best fits your integration.
 
+## Error-code mapping
+
+Contract, backend, and frontend errors are mapped through a single checked-in
+error registry so that a contract error never surfaces as an unsafe or
+misleading message to users.
+
+### Contract
+
+- Every public error code in the registry has a mapped, safe user-facing
+  message.
+- Unknown or unmapped error codes fall back to a neutral message (for example,
+  "Something went wrong. Please try again.") rather than echoing raw details.
+- Raw panic messages, XDR blobs, stack traces, and other internal diagnostics
+  are never rendered to end users; they are logged server-side only.
+- Backend normalization maps contract error codes to stable API error codes
+  before responses are returned to clients.
+
+### Integration guidance
+
+Clients should branch on the stable API error code, not on message text, and
+should treat unknown codes as the neutral fallback. Do not display raw error
+payloads from the contract layer to users.
+
+## Account ownership boundaries
+
+Resources owned by an account (confessions, messages, notifications, exports,
+and account deletion jobs) are only returned to principals that are explicitly
+authorized for them. Every service that exposes owned resources declares the
+principals it supports, and requests from any other principal are rejected
+rather than silently returning data.
+
+### Supported principals
+
+| Principal | Description |
+|-----------|-------------|
+| `owner` | The authenticated account that owns the resource. |
+| `unrelated` | A different authenticated account that does not own the resource. |
+| `anonymous` | A request with no valid access token. |
+| `admin` | An authenticated account with the administrator role. |
+
+### Contract
+
+- `owner` — may read and mutate their own resources.
+- `unrelated` — must never receive another account's resource; the API responds
+  with `403 Forbidden` (or `404 Not Found` where existence must not be leaked).
+- `anonymous` — must never receive owned resources; the API responds with
+  `401 Unauthorized`.
+- `admin` — may access resources only where the service explicitly declares
+  administrator support; otherwise the same `403`/`404` rules apply.
+
+If a service does not declare a principal as supported, requests from that
+principal fail closed. Integrations should treat any `401`/`403`/`404` on an
+owned resource as an authorization boundary, not a transient error, and must
+not retry with a different principal's credentials.
+
+## Cursor pagination contract
+
+List endpoints that support cursor pagination return a `nextCursor` token and
+accept it back via the `cursor` query parameter. Cursors are opaque, signed
+tokens bound to the ordering key and the requesting principal; clients must
+treat them as opaque strings and never construct or modify them.
+
+### Consistency semantics
+
+- Ordering is stable and deterministic (typically `createdAt DESC, id DESC`).
+- Records inserted **after** a page request are not retroactively included in
+  earlier pages; they appear on subsequent pages according to the ordering key.
+- Records deleted between page requests are skipped without shifting the
+  cursor position, so clients never see duplicates or skipped stable records.
+- A cursor that has been tampered with, is malformed, or is bound to a
+  different principal is rejected with `400 Bad Request`.
+- When no further records exist, the response returns an empty `items` array
+  and `nextCursor: null` (the terminal page).
+
+### Example
+
+`GET /api/confessions?limit=20&cursor=<nextCursor>`
+
+```json
+{
+  "items": [ { "id": 42, "createdAt": "2026-04-25T10:00:00.000Z" } ],
+  "nextCursor": "eyJpZCI6NDIsImNyZWF0ZWRBdCI6IjIwMjYtMDQtMjVUMTA6MDA6MDAuMDAwWiJ9.sig"
+}
+```
+
+Terminal page:
+
+```json
+{
+  "items": [],
+  "nextCursor": null
+}
+```
+
 ## Login anomaly detection and step-up challenges
 
 Login attempts are scored for risk. High-risk attempts require a second factor
@@ -172,141 +266,6 @@ Anomaly detection follows data minimization:
 
 Account deletion is a stateful, idempotent job. Deletion spans posts, messages,
 exports, notifications, analytics, and chain references, each with different
-retention requirements, so the API exposes an explicit lifecycle rather than a
-single destructive call.
+retention
 
-### Lifecycle states
-
-| `state`         | Meaning | Terminal |
-|-----------------|---------|----------|
-| `requested`     | Deletion was requested but not yet confirmed by the user. | no |
-| `confirmed`     | The user confirmed intent; the grace period has started. | no |
-| `grace_period`  | Waiting out the configurable grace window; deletion can still be cancelled. | no |
-| `processing`    | The job is actively deleting and anonymizing records. | no |
-| `completed`     | All deletable records are gone and retained records are de-identified. | yes |
-| `failed`        | The job hit a terminal error; inspect `failureReason` and retry. | yes |
-| `cancelled`     | The user cancelled during the grace period; nothing was deleted. | yes |
-
-Transitions are one-directional: `requested → confirmed → grace_period →
-processing → completed | failed`, with `cancelled` reachable only from
-`confirmed` or `grace_period`.
-
-### Endpoints
-
-- `POST /api/account/deletion` — request deletion (enters `requested`)
-- `POST /api/account/deletion/confirm` — confirm intent (enters `confirmed`/`grace_period`)
-- `POST /api/account/deletion/cancel` — cancel during the grace period
-- `GET /api/account/deletion` — fetch current job status
-
-All endpoints require the `Authorization: Bearer <access_token>` header and
-operate on the authenticated user only.
-
-### Request deletion
-
-`POST /api/account/deletion`
-
-```json
-{
-  "reason": "Leaving the platform"
-}
-```
-
-Response:
-
-```json
-{
-  "state": "requested",
-  "jobId": "del_9f2c1a",
-  "gracePeriodSeconds": 604800,
-  "requestedAt": "2026-04-25T10:00:00.000Z",
-  "scheduledFor": null
-}
-```
-
-### Confirm deletion
-
-`POST /api/account/deletion/confirm`
-
-```json
-{
-  "confirmationToken": "del_9f2c1a"
-}
-```
-
-Confirmation is required before any data is touched. On success the job enters
-`grace_period` and `scheduledFor` is set to the end of the grace window.
-
-### Cancel deletion
-
-`POST /api/account/deletion/cancel`
-
-Cancellation is only accepted while the job is in `confirmed` or
-`grace_period`. Once `processing` begins, cancellation returns `409 Conflict`.
-
-### Status
-
-`GET /api/account/deletion`
-
-```json
-{
-  "state": "grace_period",
-  "jobId": "del_9f2c1a",
-  "gracePeriodSeconds": 604800,
-  "requestedAt": "2026-04-25T10:00:00.000Z",
-  "scheduledFor": "2026-05-02T10:00:00.000Z",
-  "retainedRecords": [
-    { "category": "financial", "reason": "legal_retention", "anonymized": true }
-  ]
-}
-```
-
-### Idempotency and observability
-
-Deletion requests are idempotent: repeating `POST /api/account/deletion` while a
-job is active returns the existing job rather than creating a new one. Every
-state transition is recorded with a timestamp so the user-facing s
-
-## Data lifecycle map for user-owned records
-
-This matrix maps how user-owned records move through the `active`, `archived`,
-exported, `expired`, and `deleted` states. It is the integration-facing view of
-the canonical registry in [`docs/data-classification-registry.md`](./data-classification-registry.md).
-
-### Lifecycle states
-
-| State      | Meaning |
-|------------|---------|
-| `active`   | Record is live and readable by its owner through the API. |
-| `archived` | Record is retained but hidden from default reads; still exportable. |
-| `exported` | Record has been included in a user-requested export artifact. |
-| `expired`  | Record passed its retention window and is queued for purge. |
-| `deleted`  | Record is removed or de-identified; this is the terminal state. |
-
-### Lifecycle matrix
-
-| Record class | Owner entity | Workers | Caches | External stores | Terminal-state rule |
-|--------------|--------------|---------|--------|-----------------|----------------------|
-| User profile & credentials | `User` | `account-deletion-worker` | session cache | auth provider | `deleted` — anonymized on account deletion completion |
-| Posts & comments | `Post`, `Comment` | `account-deletion-worker` | feed cache | — | `deleted` — hard-deleted after grace period |
-| Direct messages | `Message` | `account-deletion-worker` | — | — | `deleted` — hard-deleted after grace period |
-| Notifications | `Notification` | `notification-worker` | — | push provider | `expired` — purged after retention window |
-| Exports | `ExportJob` | `export-worker` | — | object storage | `expired` — artifact purged after download window |
-| Analytics events | `AnalyticsEvent` | `analytics-worker` | — | analytics warehouse | `deleted` — de-identified, aggregates retained |
-| Chain references | `ChainReference` | `chain-sync-worker` | — | blockchain | `archived` — immutable on-chain data cannot be deleted |
-| Login anomaly signals | `LoginAnomaly` | `anomaly-worker` | — | — | `expired` — purged after 30-day window |
-
-### Ownership and gaps
-
-Every sensitive record class above has a named owner entity and a terminal-state
-rule. Where a class has no automated purge worker or external store, the cell is
-marked `—` rather than guessed. Any newly discovered record class that lacks an
-owner or terminal-state rule must be filed as an issue against the data
-classification registry before it is added here.
-
-### Validation
-
-Referenced paths and links in this guide are validated in CI:
-
-```bash
-npm run ci:doc-audit && npm run ci:doc-links
-```
+/* … truncated 1486 chars — edit only what you need near the top … */

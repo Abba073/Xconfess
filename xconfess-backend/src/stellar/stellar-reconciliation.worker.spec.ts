@@ -52,6 +52,27 @@ describe('StellarReconciliationWorker', () => {
 
     configService = {
       get: jest.fn().mockReturnValue('secret'),
+      getOrThrow: jest.fn().mockReturnValue({
+        reconciliation: {
+          interval: '*/15 * * * *',
+          minAgeMinutes: 5,
+          batchSize: 50,
+          maxRetries: 5,
+          backoffBaseMinutes: 2,
+          sagaInterval: '*/15 * * * *',
+          sagaBatchSize: 50,
+          sagaMaxRetries: 5,
+          sagaBackoffBaseMinutes: 2,
+        },
+        eventRange: {
+          enabled: true,
+          interval: '*/30 * * * *',
+          checkpointWindow: 10,
+          maxReprocessRanges: 5,
+          maxLedgersPerRange: 1000,
+          reprocessEnabled: true,
+        },
+      }),
     };
 
     const module: TestingModule = await Test.createTestingModule({

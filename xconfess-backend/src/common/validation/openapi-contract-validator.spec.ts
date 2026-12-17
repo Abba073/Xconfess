@@ -3,6 +3,7 @@ import {
   SchemaDefinition,
   ClientTypeDefinition,
 } from './openapi-contract-validator';
+import { API_CONTRACT_FIXTURES } from './api-contracts.fixture';
 
 describe('OpenApiContractValidator - Cross-Layer Drift Detection', () => {
   let validator: OpenApiContractValidator;
@@ -90,5 +91,101 @@ describe('OpenApiContractValidator - Cross-Layer Drift Detection', () => {
 
     expect(result.valid).toBe(false);
     expect(result.issues.some((i) => i.kind === 'DEFAULT_VALUE_DRIFT')).toBe(true);
+  });
+
+  it.each(Object.entries(API_CONTRACT_FIXTURES))(
+    'validates the checked-in %s consumer contract',
+    (model, fixture) => {
+      const result = validator.validateSchemas(
+        { [model]: fixture.openApi },
+        { [model]: fixture.client },
+      );
+
+      expect(result.valid).toBe(true);
+      expect(result.issues).toHaveLength(0);
+    },
+  );
+
+  it('detects nullable and optionality drift in consumer contracts', () => {
+    const nullableContract = API_CONTRACT_FIXTURES.MessagePage;
+    const driftedClient: ClientTypeDefinition = {
+      properties: {
+        ...nullableContract.client.properties,
+        nextCursor: {
+          type: 'string',
+          optional: true,
+          nullable: false,
+        },
+      },
+    };
+
+    const result = validator.validateSchemas(
+      { MessagePage: nullableContract.openApi },
+      { MessagePage: driftedClient },
+    );
+
+    expect(result.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          property: 'nextCursor',
+          kind: 'NULLABILITY_DRIFT',
+        }),
+      ]),
+    );
+  });
+
+  it('detects an incompatible standardized error response', () => {
+    const errorContract = API_CONTRACT_FIXTURES.ApiError;
+    const driftedClient: ClientTypeDefinition = {
+      properties: {
+        ...errorContract.client.properties,
+        requestId: {
+          type: 'number',
+          optional: false,
+          nullable: false,
+        },
+      },
+    };
+
+    const result = validator.validateSchemas(
+      { ApiError: errorContract.openApi },
+      { ApiError: driftedClient },
+    );
+
+    expect(result.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          property: 'requestId',
+          kind: 'TYPE_MISMATCH',
+        }),
+      ]),
+    );
+  });
+
+  it('detects client-only properties that are absent from the API contract', () => {
+    const result = validator.validateSchemas(
+      { Confession: validOpenApiSchema },
+      {
+        Confession: {
+          properties: {
+            ...validClientType.properties,
+            removedOnServer: {
+              type: 'string',
+              optional: true,
+              nullable: false,
+            },
+          },
+        },
+      },
+    );
+
+    expect(result.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          property: 'removedOnServer',
+          kind: 'UNEXPECTED_PROPERTY',
+        }),
+      ]),
+    );
   });
 });
