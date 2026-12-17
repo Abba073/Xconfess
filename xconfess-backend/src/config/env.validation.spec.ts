@@ -52,6 +52,24 @@ describe('Environment Validation', () => {
         ...config,
         ADMIN_ACTION_APPROVAL_TTL_MINUTES: invalidTtl,
       });
+
+      it('defaults and bounds the graceful shutdown drain timeout', () => {
+        const config = {
+          ...baseConfig,
+          CONFESSION_ENCRYPTION_KEY: validKey,
+        };
+        const { error, value } = envValidationSchema.validate(config);
+
+        expect(error).toBeUndefined();
+        expect(value.SHUTDOWN_DRAIN_TIMEOUT_MS).toBe(15000);
+
+        const invalid = envValidationSchema.validate({
+          ...config,
+          SHUTDOWN_DRAIN_TIMEOUT_MS: 120001,
+        });
+        expect(invalid.error).toBeDefined();
+        expect(invalid.error!.message).toContain('SHUTDOWN_DRAIN_TIMEOUT_MS');
+      });
       expect(invalid.error).toBeDefined();
     }
   });

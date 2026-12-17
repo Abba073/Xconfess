@@ -67,6 +67,11 @@ export const envValidationSchema = Joi.object({
   MAIL_CONNECTION_TIMEOUT_MS: Joi.number().min(500).max(30000).default(5000),
   MAIL_GREETING_TIMEOUT_MS: Joi.number().min(500).max(30000).default(5000),
   MAIL_SOCKET_TIMEOUT_MS: Joi.number().min(500).max(30000).default(10000),
+  SHUTDOWN_DRAIN_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(120000)
+    .default(15000),
 
   // â”€â”€ Database â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   DB_HOST: Joi.string().required().messages({
