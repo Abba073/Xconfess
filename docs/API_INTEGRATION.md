@@ -264,82 +264,49 @@ Cancellation is only accepted while the job is in `confirmed` or
 
 Deletion requests are idempotent: repeating `POST /api/account/deletion` while a
 job is active returns the existing job rather than creating a new one. Every
-state transition is recorded with a timestamp so the user-facing status and
-operator audit trail stay consistent.
+state transition is recorded with a timestamp so the user-facing s
 
-## Rollback evidence archive
+## Data lifecycle map for user-owned records
 
-Application and schema rollback drills produce an evidence record at the owning
-release boundary. The archive stores sanitized drill inputs, decision points,
-duration, and outcomes so a drill can be reviewed and audited after the fact.
+This matrix maps how user-owned records move through the `active`, `archived`,
+exported, `expired`, and `deleted` states. It is the integration-facing view of
+the canonical registry in [`docs/data-classification-registry.md`](./data-classification-registry.md).
 
-### What is archived
+### Lifecycle states
 
-Each evidence record captures:
+| State      | Meaning |
+|------------|---------|
+| `active`   | Record is live and readable by its owner through the API. |
+| `archived` | Record is retained but hidden from default reads; still exportable. |
+| `exported` | Record has been included in a user-requested export artifact. |
+| `expired`  | Record passed its retention window and is queued for purge. |
+| `deleted`  | Record is removed or de-identified; this is the terminal state. |
 
-- `drillId` — stable identifier for the drill run.
-- `kind` — `application` or `schema`.
-- `inputs` — sanitized drill inputs (secrets, tokens, and raw payloads are redacted before storage).
-- `decisionPoints` — ordered list of `{ at, decision, rationale }` entries recorded during the drill.
-- `durationMs` — wall-clock duration of the drill.
-- `outcome` — `succeeded`, `failed`, or `aborted`.
-- `createdAt` / `expiresAt` — retention window boundaries.
+### Lifecycle matrix
 
-Raw secrets, credentials, and unsanitized request/response bodies are never
-stored. Inputs are sanitized at write time; if sanitization fails the record is
-rejected rather than persisted.
+| Record class | Owner entity | Workers | Caches | External stores | Terminal-state rule |
+|--------------|--------------|---------|--------|-----------------|----------------------|
+| User profile & credentials | `User` | `account-deletion-worker` | session cache | auth provider | `deleted` — anonymized on account deletion completion |
+| Posts & comments | `Post`, `Comment` | `account-deletion-worker` | feed cache | — | `deleted` — hard-deleted after grace period |
+| Direct messages | `Message` | `account-deletion-worker` | — | — | `deleted` — hard-deleted after grace period |
+| Notifications | `Notification` | `notification-worker` | — | push provider | `expired` — purged after retention window |
+| Exports | `ExportJob` | `export-worker` | — | object storage | `expired` — artifact purged after download window |
+| Analytics events | `AnalyticsEvent` | `analytics-worker` | — | analytics warehouse | `deleted` — de-identified, aggregates retained |
+| Chain references | `ChainReference` | `chain-sync-worker` | — | blockchain | `archived` — immutable on-chain data cannot be deleted |
+| Login anomaly signals | `LoginAnomaly` | `anomaly-worker` | — | — | `expired` — purged after 30-day window |
 
-### Endpoints
+### Ownership and gaps
 
-- `POST /api/release/rollback-evidence` — archive a drill evidence record
-- `GET /api/release/rollback-evidence` — list archived records (paginated)
-- `GET /api/release/rollback-evidence/:drillId` — fetch a single record
+Every sensitive record class above has a named owner entity and a terminal-state
+rule. Where a class has no automated purge worker or external store, the cell is
+marked `—` rather than guessed. Any newly discovered record class that lacks an
+owner or terminal-state rule must be filed as an issue against the data
+classification registry before it is added here.
 
-All endpoints require `Authorization: Bearer <access_token>` with an operator
-role. Requests without a valid token return `401 Unauthorized`; authenticated
-users without the operator role receive `403 Forbidden`.
+### Validation
 
-### Archive a record
+Referenced paths and links in this guide are validated in CI:
 
-`POST /api/release/rollback-evidence`
-
-```json
-{
-  "drillId": "drill_2026_04_25_app",
-  "kind": "application",
-  "inputs": { "targetVersion": "v1.8.0", "previousVersion": "v1.7.3" },
-  "decisionPoints": [
-    { "at": "2026-04-25T10:01:00.000Z", "decision": "proceed", "rationale": "health checks green" }
-  ],
-  "durationMs": 42000,
-  "outcome": "succeeded"
-}
+```bash
+npm run ci:doc-audit && npm run ci:doc-links
 ```
-
-Response `201 Created`:
-
-```json
-{
-  "drillId": "drill_2026_04_25_app",
-  "kind": "application",
-  "outcome": "succeeded",
-  "durationMs": 42000,
-  "createdAt": "2026-04-25T10:02:00.000Z",
-  "expiresAt": "2026-07-24T10:02:00.000Z"
-}
-```
-
-### Validation and failure semantics
-
-- Missing or malformed fields return `400 Bad Request` with a `details` array.
-- `kind` must be `application` or `schema`; `outcome` must be `succeeded`, `failed`, or `aborted`.
-- `durationMs` must be a non-negative integer.
-- If sanitization detects unsanitized secrets the request is rejected with `422 Unprocessable Entity`.
-- Archiving is idempotent per `drillId`: re-posting the same `drillId` returns the existing record with `200 OK` instead of creating a duplicate.
-- Transient storage failures return `503 Service Unavailable`; clients may retry with the same `drillId` safely.
-
-### Retention and access controls
-
-- Evidence records are retained for a bounded window (default 90 days) and then purged.
-- Only operator-role tokens can read or write evidence; records are never exposed on public endpoints.
-- Listing responses omit sanitized input bodies by default; fetch a single record to inspect inputs.

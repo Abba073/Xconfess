@@ -233,6 +233,58 @@ pipeline.
   partially applied, use `backend:migration:revert` to return to the last good
   state before retrying.
 
+## Data Lifecycle Map For User-Owned Records
+
+This matrix maps how user-owned records move through the lifecycle states
+`active`, `archived`, `exported`, `expired`, and `deleted`. It is the reviewed
+reference for contributors adding or changing persistence, workers, caches, or
+external stores. Record classes and their classification live in
+`docs/data-classification-registry.md`; keep the two documents in sync.
+
+### Lifecycle States
+
+- **active** — the record is live and readable by its owner through the API.
+- **archived** — the record is retained but hidden from default reads; it is
+  still owned by the user and can be restored or exported.
+- **exported** — a copy of the record has been produced for the owner; the
+  source record remains in its prior state.
+- **expired** — the retention window has elapsed; the record is no longer
+  served and is queued for deletion.
+- **deleted** — the record is removed or tombstoned per its terminal-state rule.
+
+### Lifecycle Matrix
+
+| Record class | Owner (entity) | Workers | Caches | External stores | Terminal-state rule |
+| --- | --- | --- | --- | --- | --- |
+| Confession / message | `xconfess-backend/src/confession` | retention + export workers | Redis message cache | object storage (attachments) | hard delete after retention window; attachments purged with record |
+| User account | `xconfess-backend/src/user` | account cleanup worker | session cache | none | soft delete (tombstone) then purge after grace period |
+| Reaction / like | `xconfess-backend/src/reaction` | cascade cleanup worker | none | none | hard delete when parent record is deleted |
+| Notification | `xconfess-backend/src/notification` | notification dispatch worker | Redis notification cache | email provider | hard delete after delivery retention window |
+| Report / moderation record | `xconfess-backend/src/moderation` | moderation worker | none | none | retained per moderation policy; anonymized on account deletion |
+| Export artifact | `xconfess-backend/src/export` | export worker | none | object storage | hard delete after download expiry |
+
+### Ownership And Terminal-State Rules
+
+- Every sensitive record class must name an owning entity and a terminal-state
+  rule in the matrix above and in `docs/data-classification-registry.md`.
+- If a record class has no clear owner or terminal-state rule, do not guess:
+  file an issue describing the gap and link it from the pull request instead of
+  filling in the matrix.
+- Workers and caches that touch a record class must be listed so retention and
+  deletion paths can be audited end to end.
+
+### Validation
+
+CI validates that every path referenced in this matrix and in
+`docs/data-classification-registry.md` exists:
+
+```bash
+npm run ci:doc-audit && npm run ci:doc-links
+```
+
+Run these from the repository root before opening a pull request that changes
+the lifecycle map or the classification registry.
+
 ## Advanced Search Query Grammar
 
 Advanced search is parsed and enforced by the backend at the owning boundary
@@ -274,97 +326,6 @@ expensive scan. Exceeding any limit is rejected with `SEARCH_QUERY_TOO_COMPLEX`:
 
 ### Validation Error Codes
 
-Malformed or disallowed expressions return a stable error code and message so
-clients can render consistent feedback:
-
-| Code | Meaning |
-| --- | --- |
-| `SEARCH_EMPTY_QUERY` | Query is empty or whitespace only |
-| `SEARCH_UNKNOWN_FIELD` | Field is not in the allowlist |
-| `SEARCH_UNSUPPORTED_OPERATOR` | Operator is not in the allowlist |
-| `SEARCH_UNBALANCED_QUOTES` | Quoted value is not terminated |
-| `SEARCH_UNBALANCED_PARENS` | Parentheses are unbalanced |
-| `SEARCH_QUERY_TOO_COMPLEX` | A complexity limit was exceeded |
-
-### Failure Semantics
-
-- Invalid queries are rejected before any database access; they never reach
-the query builder.
-- Rejections return `400 Bad Request` with the error code above and a
-  human-readable message; they are not retried automatically.
-- Authorization is checked before parsing, so unauthorized callers receive
-  `403` regardless of query validity.
-
-### Testing Expectations
-
-Backend tests for this area must cover the expected path plus adversarial
-inputs (unknown fields, unsupported operators, unbalanced quotes/parens, and
-queries that exceed the complexity caps) and the regression risk of a
-malformed query reaching the database. Run them with:
-
-```bash
-npm run backend:test
-```
-
-## Message Retention And Expiry
-
-Private messages have an explicit, enforceable lifecycle. Retention is chosen
-per conversation and enforced by the backend at the ownership boundary; clients
-must not assume messages live forever or that local copies outlive the server.
-
-### Supported Retention Choices And Defaults
-
-Moderation reviewers interpret ambiguous policy cases. To keep decisions
-consistent without letting consensus replace policy review, reviewer guidance is
-versioned and reviewers are calibrated against anonymized exercises.
-
-### Versioned Annotation Guidelines
-
-- Guidelines are versioned; every review decision records the guideline version
-  it was made under so past decisions remain reproducible.
-- Publishing a new guideline version is an authorized action (moderator/admin)
-  enforced at the owning backend boundary; unauthorized publishes are rejected
-  with `403`.
-- A decision referencing an unknown or retired guideline version is rejected
-  with `422` rather than silently falling back to the latest version.
-
-### Anonymized Calibration Exercises
-
-- Calibration exercises present anonymized cases (no reporter or author
-  identity) so reviewers judge the policy question, not the person.
-- Exercise responses are stored separately from live moderation decisions and
-  never affect a real case outcome.
-- Only authorized reviewers may fetch exercises or submit responses;
-  unauthorized access is rejected at the boundary.
-
-### Measuring Agreement
-
-- Reviewer agreement (e.g. inter-rater agreement such as Cohen's or Fleiss'
-  kappa) is computed over calibration responses and reported as a signal.
-- Agreement is **not** a substitute for policy review: a high-agreement but
-  policy-incorrect answer is still wrong, and consensus never auto-resolves a
-  live case.
-- Agreement metrics are advisory; final decisions remain with authorized
-  reviewers applying the current guideline version.
-
-### Testing Expectations
-
-Backend tests for this area must cover the expected path plus rejection cases
-(unauthorized guideline publish, unknown guideline version, unauthorized
-calibration access) and the regression risk that agreement metrics are treated
-as advisory rather than as an automatic decision. Run them with:
-
-```bash
-npm run backend:test
-```
-
-## Safe Policy Replay
-
-Policy migrations need a way to estimate how decisions would change under a new
-policy version **without** touching live user content or notifying anyone. The
-replay command runs over a selected set of moderation cases in isolation.
-
-### Running A Replay
-
-```bash
-npm run 
+Malformed or disallowed queries are rejected with the stable codes above
+(`SEARCH_UNKNOWN_FIELD`, `SEARCH_UNSUPPORTED_OPERATOR`,
+`SEARCH_QUERY_TOO_COMPLEX`) so clients can surface actionable errors.

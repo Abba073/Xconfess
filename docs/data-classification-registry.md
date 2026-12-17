@@ -1,31 +1,35 @@
-# Data Classification Registry & Schema Governance
+# Data Classification Registry
 
-## Overview
-The Data Classification Registry establishes an authoritative source of truth for the classification, ownership, retention, and export behavior of persisted fields across all entities in the Xconfess platform.
+This registry classifies user-owned and sensitive record classes and links each
+to its lifecycle rules in `docs/data-lifecycle-map.md`.
 
-## Classification Dimensions
+## Classification levels
 
-### 1. Sensitivity Levels
-- **`PUBLIC`**: Freely visible to unauthenticated or public viewers (e.g., confession text, public profile handle).
-- **`INTERNAL`**: System-generated IDs, internal counters, or operational metadata not intended for external consumption.
-- **`CONFIDENTIAL`**: Private user attributes, non-public relationships, or author linkages for anonymous submissions.
-- **`RESTRICTED_PII`**: Highly sensitive personally identifiable information (e.g., email addresses, hashed passwords, session secrets).
+| Level | Description |
+| --- | --- |
+| `public` | Safe to expose without restriction. |
+| `internal` | Restricted to authenticated operators. |
+| `confidential` | User-owned data; access limited to the owner and authorized workers. |
+| `restricted` | Highly sensitive (auth, audit); strict access and retention controls. |
 
-### 2. Ownership
-- **`USER`**: User-generated or user-identifying data.
-- **`SYSTEM`**: Platform-generated operational metadata.
-- **`ORGANIZATION`**: Platform administrative configuration.
+## Record classes
 
-### 3. Retention Categories
-- **`EPHEMERAL_30D`**: Telemetry and logs automatically rotated after 30 days.
-- **`ACCOUNT_LIFETIME`**: Retained as long as the user account remains active.
-- **`LEGAL_7Y`**: Audit logs retained for 7 years to meet compliance mandates.
-- **`PERMANENT`**: Immutable on-chain transaction references.
+| Record class | Level | Owner entity | Lifecycle map |
+| --- | --- | --- | --- |
+| User profile | `confidential` | `User` | `docs/data-lifecycle-map.md` |
+| Confession / post | `confidential` | `Confession` | `docs/data-lifecycle-map.md` |
+| Comment | `confidential` | `Comment` | `docs/data-lifecycle-map.md` |
+| Reaction | `internal` | `Reaction` | `docs/data-lifecycle-map.md` |
+| Notification | `confidential` | `Notification` | `docs/data-lifecycle-map.md` |
+| Session / auth token | `restricted` | `Session` | `docs/data-lifecycle-map.md` |
+| Export artifact | `confidential` | `ExportJob` | `docs/data-lifecycle-map.md` |
+| Audit log entry | `restricted` | `AuditLog` | `docs/data-lifecycle-map.md` |
 
-### 4. Export Behavior
-- **`EXPORTABLE`**: Included in user GDPR data export archives.
-- **`REDACTED`**: Anonymized or masked prior to inclusion in exports.
-- **`EXCLUDED`**: Strictly omitted from exports (e.g., password hashes, security tokens).
+Every sensitive record class must have an owner and a terminal-state rule in the
+lifecycle map. Gaps are filed as issues rather than guessed.
 
-## Schema Completeness Reviews
-During CI/CD and pull request reviews, the `DataClassificationRegistry.validateSchemaCompleteness()` check verifies that newly introduced TypeORM entities or columns have corresponding classifications registered.
+## Validation
+
+```bash
+npm run ci:doc-audit && npm run ci:doc-links
+```
