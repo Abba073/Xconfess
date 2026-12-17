@@ -63,6 +63,7 @@ import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { RateLimitGuard } from './rate-limit/rate-limit.guard';
 import { OpsModule } from './ops/ops.module';
 import { TestingFixturesModule } from './testing-fixtures/testing-fixtures.module';
+import { ShutdownCoordinator } from './shutdown/shutdown-coordinator';
 
 @Module({
   imports: [
@@ -195,6 +196,7 @@ import { TestingFixturesModule } from './testing-fixtures/testing-fixtures.modul
   controllers: [AppController],
   providers: [
     AppService,
+    ShutdownCoordinator,
     // Issue: layered, abuse-resistant rate limiting by anonymous identity,
     // account, IP reputation, route cost, and trusted admin bypasses.
     // Replaces the IP-only ThrottlerGuard as the global guard.
