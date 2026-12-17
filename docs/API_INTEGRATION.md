@@ -246,26 +246,26 @@ Blocked attempts return `403 Forbidden`:
 }
 ```
 
-### Correlation by request ID
+## Public anchor receipt checksums
 
-Every login attempt is assigned a `requestId`. The same `requestId` is echoed on
-the login response, the step-up challenge, and any anomaly/step-up event emitted
-to operators, so a single attempt can be reconstructed across systems. Clients
-should log the `requestId` from responses for support and debugging.
+Public anchor receipts are tamper-evident. The backend computes a canonical
+checksum when a receipt is generated and re-verifies it whenever the receipt is
+retrieved or downloaded. If the stored receipt data no longer matches the
+checksum, the request is rejected rather than returning a corrupted artifact.
 
-### Privacy limits
+### Checksum contract
 
-Anomaly detection follows data minimization:
+- The checksum is a deterministic digest over the canonical receipt payload.
+- Equivalent receipt data always produces the same digest, regardless of key
+  ordering or formatting.
+- Secret material and user-identifying fields (for example tokens, emails, and
+  account identifiers) are excluded from the checksum input.
+- Altered receipt data fails verification and is rejected with a stable error
+  code; clients should not retry a failed verification with modified data.
 
-- Only derived signals and scores are stored; raw credentials are never retained.
-- IP addresses and device fingerprints are stored as salted hashes, not raw values.
-- Signal history is retained for a bounded window (default 30 days) and then purged.
-- Operators see signal names and scores, not raw sensitive identifiers.
+### Integration guidance
 
-## Account deletion orchestration
-
-Account deletion is a stateful, idempotent job. Deletion spans posts, messages,
-exports, notifications, analytics, and chain references, each with different
-retention
-
-/* … truncated 1486 chars — edit only what you need near the top … */
+Treat the checksum as an integrity signal, not an authorization mechanism.
+Clients may store the checksum alongside the downloaded receipt to detect local
+corruption, but must still rely on the API's authorization boundaries for
+access control.
