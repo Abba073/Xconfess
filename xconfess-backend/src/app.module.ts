@@ -162,6 +162,7 @@ import { ShutdownCoordinator } from './shutdown/shutdown-coordinator';
     RateLimitModule,
     OpsModule,
     TestingFixturesModule,
+    ApiVersioningModule,
     HealthModule,
     AnalyticsModule,
     MediaModule,

@@ -23,10 +23,15 @@ export class RequestTransactionService {
     }
 
     const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
+    let connected = false;
+    let transactionStarted = false;
 
     try {
+      await queryRunner.connect();
+      connected = true;
+      await queryRunner.startTransaction();
+      transactionStarted = true;
+
       const result = await RequestTransactionContext.run(
         queryRunner.manager,
         async () => {
@@ -35,15 +40,27 @@ export class RequestTransactionService {
       );
 
       await queryRunner.commitTransaction();
+      transactionStarted = false;
       return result;
-    } catch (err: any) {
-      this.logger.warn(
-        `Rolling back request transaction due to downstream failure: ${err.message}`,
-      );
-      await queryRunner.rollbackTransaction();
-      throw err;
+    } catch (error) {
+      if (transactionStarted) {
+        try {
+          await queryRunner.rollbackTransaction();
+          this.logger.warn(
+            'Request transaction rolled back after an operation error',
+          );
+        } catch (rollbackError) {
+          this.logger.error(
+            'Failed to roll back request transaction after an operation error',
+            rollbackError instanceof Error ? rollbackError.stack : undefined,
+          );
+        }
+      }
+      throw error;
     } finally {
-      await queryRunner.release();
+      if (connected) {
+        await queryRunner.release();
+      }
     }
   }
 

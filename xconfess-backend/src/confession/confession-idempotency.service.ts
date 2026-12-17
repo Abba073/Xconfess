@@ -5,7 +5,8 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import * as crypto from 'crypto';
 import {
   ConfessionIdempotencyRecord,
@@ -16,6 +17,7 @@ import { AnonymousConfession } from './entities/confession.entity';
 /** Max time to wait for a 'processing' lock to complete before timing out. */
 const PROCESSING_POLL_INTERVAL_MS = 100;
 const PROCESSING_MAX_WAIT_MS = 5_000;
+const IDEMPOTENCY_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Result returned to callers.
@@ -134,6 +136,7 @@ export class ConfessionIdempotencyService {
       confessionId: confession.id,
       responseStatus,
       responseBody,
+      expiresAt: new Date(Date.now() + IDEMPOTENCY_RETENTION_MS),
     });
   }
 
@@ -143,6 +146,7 @@ export class ConfessionIdempotencyService {
   async commitFailure(record: ConfessionIdempotencyRecord): Promise<void> {
     await this.recordRepo.update(record.id, {
       status: 'failed' as IdempotencyStatus,
+      expiresAt: new Date(Date.now() + IDEMPOTENCY_RETENTION_MS),
     });
   }
 
@@ -172,7 +176,7 @@ export class ConfessionIdempotencyService {
     payloadHash?: string,
   ): Promise<IntentReconciliationResult> {
     const record = await this.recordRepo.findOne({
-      where: { idempotencyKey },
+      where: { idempotencyKey, expiresAt: MoreThan(new Date()) },
     });
 
     if (!record) {
@@ -228,6 +232,10 @@ export class ConfessionIdempotencyService {
     payloadHash: string,
   ): Promise<ConfessionIdempotencyRecord | null> {
     try {
+      await this.recordRepo.delete({
+        idempotencyKey,
+        expiresAt: LessThanOrEqual(new Date()),
+      });
       const row = this.recordRepo.create({
         idempotencyKey,
         payloadHash,
@@ -251,7 +259,7 @@ export class ConfessionIdempotencyService {
     payloadHash: string,
   ): Promise<IdempotencyCheckResult> {
     const record = await this.recordRepo.findOne({
-      where: { idempotencyKey },
+      where: { idempotencyKey, expiresAt: MoreThan(new Date()) },
     });
 
     if (!record) {
@@ -293,6 +301,7 @@ export class ConfessionIdempotencyService {
       await this.recordRepo.update(record.id, {
         status: 'processing',
         payloadHash,
+        expiresAt: new Date(Date.now() + IDEMPOTENCY_RETENTION_MS),
       });
       return { isReplay: false, cachedResponse: null, cachedStatus: null, record };
     }
@@ -315,7 +324,7 @@ export class ConfessionIdempotencyService {
       await sleep(PROCESSING_POLL_INTERVAL_MS);
 
       const record = await this.recordRepo.findOne({
-        where: { idempotencyKey },
+        where: { idempotencyKey, expiresAt: MoreThan(new Date()) },
       });
 
       if (!record) {
@@ -350,6 +359,7 @@ export class ConfessionIdempotencyService {
         await this.recordRepo.update(record.id, {
           status: 'processing',
           payloadHash,
+          expiresAt: new Date(Date.now() + IDEMPOTENCY_RETENTION_MS),
         });
         return { isReplay: false, cachedResponse: null, cachedStatus: null, record };
       }
@@ -359,23 +369,39 @@ export class ConfessionIdempotencyService {
     // The stale 'processing' row will be cleaned up by TTL / the failure
     // commit path if the original request ever completes.
     const staleRecord = await this.recordRepo.findOne({
-      where: { idempotencyKey },
+      where: { idempotencyKey, expiresAt: MoreThan(new Date()) },
     });
 
     // If we couldn't find it, create a fresh one (rare path).
     if (!staleRecord) {
-      const row = this.recordRepo.create({ idempotencyKey, payloadHash, status: 'processing' });
-      const saved = await this.recordRepo.save(row);
-      return { isReplay: false, cachedResponse: null, cachedStatus: null, record: saved };
+      const inserted = await this.tryInsert(idempotencyKey, payloadHash);
+      if (inserted) {
+        return {
+          isReplay: false,
+          cachedResponse: null,
+          cachedStatus: null,
+          record: inserted,
+        };
+      }
+      return this.handleExistingRecord(idempotencyKey, payloadHash);
     }
 
     // Reset the stale row so this request can take over.
     await this.recordRepo.update(staleRecord.id, {
       status: 'processing',
       payloadHash,
+      expiresAt: new Date(Date.now() + IDEMPOTENCY_RETENTION_MS),
     });
 
     return { isReplay: false, cachedResponse: null, cachedStatus: null, record: staleRecord };
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  async cleanupExpiredRecords(): Promise<number> {
+    const result = await this.recordRepo.delete({
+      expiresAt: LessThanOrEqual(new Date()),
+    });
+    return result.affected ?? 0;
   }
 }
 
