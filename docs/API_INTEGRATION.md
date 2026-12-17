@@ -73,6 +73,45 @@ Authorization: Bearer <access_token>
 
 These return the current authenticated user profile. Use whichever route best fits your integration.
 
+## Cursor pagination contract
+
+List endpoints that support cursor pagination return a `nextCursor` token and
+accept it back via the `cursor` query parameter. Cursors are opaque, signed
+tokens bound to the ordering key and the requesting principal; clients must
+treat them as opaque strings and never construct or modify them.
+
+### Consistency semantics
+
+- Ordering is stable and deterministic (typically `createdAt DESC, id DESC`).
+- Records inserted **after** a page request are not retroactively included in
+  earlier pages; they appear on subsequent pages according to the ordering key.
+- Records deleted between page requests are skipped without shifting the
+  cursor position, so clients never see duplicates or skipped stable records.
+- A cursor that has been tampered with, is malformed, or is bound to a
+  different principal is rejected with `400 Bad Request`.
+- When no further records exist, the response returns an empty `items` array
+  and `nextCursor: null` (the terminal page).
+
+### Example
+
+`GET /api/confessions?limit=20&cursor=<nextCursor>`
+
+```json
+{
+  "items": [ { "id": 42, "createdAt": "2026-04-25T10:00:00.000Z" } ],
+  "nextCursor": "eyJpZCI6NDIsImNyZWF0ZWRBdCI6IjIwMjYtMDQtMjVUMTA6MDA6MDAuMDAwWiJ9.sig"
+}
+```
+
+Terminal page:
+
+```json
+{
+  "items": [],
+  "nextCursor": null
+}
+```
+
 ## Login anomaly detection and step-up challenges
 
 Login attempts are scored for risk. High-risk attempts require a second factor
@@ -264,82 +303,6 @@ Cancellation is only accepted while the job is in `confirmed` or
 
 Deletion requests are idempotent: repeating `POST /api/account/deletion` while a
 job is active returns the existing job rather than creating a new one. Every
-state transition is recorded with a timestamp so the user-facing status and
-operator audit trail stay consistent.
+state transition is recorded with a timestamp so the user-facing s
 
-## Rollback evidence archive
-
-Application and schema rollback drills produce an evidence record at the owning
-release boundary. The archive stores sanitized drill inputs, decision points,
-duration, and outcomes so a drill can be reviewed and audited after the fact.
-
-### What is archived
-
-Each evidence record captures:
-
-- `drillId` — stable identifier for the drill run.
-- `kind` — `application` or `schema`.
-- `inputs` — sanitized drill inputs (secrets, tokens, and raw payloads are redacted before storage).
-- `decisionPoints` — ordered list of `{ at, decision, rationale }` entries recorded during the drill.
-- `durationMs` — wall-clock duration of the drill.
-- `outcome` — `succeeded`, `failed`, or `aborted`.
-- `createdAt` / `expiresAt` — retention window boundaries.
-
-Raw secrets, credentials, and unsanitized request/response bodies are never
-stored. Inputs are sanitized at write time; if sanitization fails the record is
-rejected rather than persisted.
-
-### Endpoints
-
-- `POST /api/release/rollback-evidence` — archive a drill evidence record
-- `GET /api/release/rollback-evidence` — list archived records (paginated)
-- `GET /api/release/rollback-evidence/:drillId` — fetch a single record
-
-All endpoints require `Authorization: Bearer <access_token>` with an operator
-role. Requests without a valid token return `401 Unauthorized`; authenticated
-users without the operator role receive `403 Forbidden`.
-
-### Archive a record
-
-`POST /api/release/rollback-evidence`
-
-```json
-{
-  "drillId": "drill_2026_04_25_app",
-  "kind": "application",
-  "inputs": { "targetVersion": "v1.8.0", "previousVersion": "v1.7.3" },
-  "decisionPoints": [
-    { "at": "2026-04-25T10:01:00.000Z", "decision": "proceed", "rationale": "health checks green" }
-  ],
-  "durationMs": 42000,
-  "outcome": "succeeded"
-}
-```
-
-Response `201 Created`:
-
-```json
-{
-  "drillId": "drill_2026_04_25_app",
-  "kind": "application",
-  "outcome": "succeeded",
-  "durationMs": 42000,
-  "createdAt": "2026-04-25T10:02:00.000Z",
-  "expiresAt": "2026-07-24T10:02:00.000Z"
-}
-```
-
-### Validation and failure semantics
-
-- Missing or malformed fields return `400 Bad Request` with a `details` array.
-- `kind` must be `application` or `schema`; `outcome` must be `succeeded`, `failed`, or `aborted`.
-- `durationMs` must be a non-negative integer.
-- If sanitization detects unsanitized secrets the request is rejected with `422 Unprocessable Entity`.
-- Archiving is idempotent per `drillId`: re-posting the same `drillId` returns the existing record with `200 OK` instead of creating a duplicate.
-- Transient storage failures return `503 Service Unavailable`; clients may retry with the same `drillId` safely.
-
-### Retention and access controls
-
-- Evidence records are retained for a bounded window (default 90 days) and then purged.
-- Only operator-role tokens can read or write evidence; records are never exposed on public endpoints.
-- Listing responses omit sanitized input bodies by default; fetch a single record to inspect inputs.
+/* … truncated 3042 chars — edit only what you need near the top … */
