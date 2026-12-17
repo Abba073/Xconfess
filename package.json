@@ -67,6 +67,7 @@
     "readiness:test": "node --test scripts/__tests__/production-readiness.test.js",
     "benchmark:triage": "node scripts/benchmark-triage.js",
     "benchmark:triage:test": "node --test scripts/__tests__/benchmark-triage.test.js",
+    "support-bundle:test": "node --test scripts/__tests__/support-bundle-redaction.test.js",
     "production:readiness": "node scripts/production-readiness.js",
     "production:readiness:full": "node scripts/production-readiness.js --full",
     "production:readiness:deployed": "node scripts/production-readiness.js --production --smoke",

@@ -71,6 +71,58 @@ const message = getContractErrorMessage(errorCode);
 
 **Full list:** See `CONTRACT_ERROR_CODES.md`
 
+## Contract Receipt Verification Troubleshooting
+
+Use this guide to diagnose receipt verification failures without exposing secrets or mutating chain state. All commands below are read-only.
+
+### Public Receipt Fields
+
+A contract receipt is safe to inspect when it contains only public fields:
+
+| Field | Meaning |
+|-------|---------|
+| `transactionHash` | Stellar transaction hash for the invocation |
+| `networkPassphrase` | Network the transaction was submitted to |
+| `contractId` | Deployed contract address |
+| `method` | Contract method invoked |
+| `status` | Transaction status (`SUCCESS`, `FAILED`, `NOT_FOUND`) |
+| `ledger` | Ledger sequence containing the transaction |
+| `createdAt` | Receipt timestamp |
+| `errorCode` | Optional contract error code (see table above) |
+
+Never include private keys, signed XDR envelopes, seed phrases, or auth tokens in receipts, logs, or support tickets.
+
+### Safe Read-Only Verification Steps
+
+1. Confirm the receipt has the required public fields and a valid `transactionHash` format.
+2. Confirm `networkPassphrase` matches the expected network (e.g. testnet vs. mainnet).
+3. Query the transaction status read-only:
+
+```bash
+# Read-only: fetch transaction status from Horizon
+curl -s "https://horizon-testnet.stellar.org/transactions/<transactionHash>"
+```
+
+4. Confirm `contractId` and `method` match the expected contract invocation.
+5. If `status` is `NOT_FOUND`, wait for finality and re-check; do not resubmit blindly.
+
+### User-Safe Failure Meanings
+
+| Symptom | Likely Cause | User-Safe Meaning |
+|---------|--------------|-------------------|
+| Missing/invalid fields, bad hash format | Malformed receipt | The receipt is incomplete or corrupted; request a fresh receipt. |
+| `networkPassphrase` mismatch | Wrong network | The receipt belongs to a different network; verify you are on the intended network. |
+| `status` is `NOT_FOUND` or ledger not yet final | Pending finality | The transaction is still confirming; wait and re-check. |
+| RPC/Horizon timeout or 5xx | Unavailable RPC service | The RPC service is temporarily unavailable; retry with backoff. |
+| `errorCode` 1000 (`UNAUTHORIZED`) | Authorization failure | The action was not authorized; check permissions. |
+| `errorCode` 6006 (`CONTRACT_PAUSED`) / 6007 (`RATE_LIMITED`) | Retryable contract state | The contract is paused or rate limited; retry later. |
+
+### Retry and Failure Behavior
+
+- Retry only retryable conditions (pending finality, unavailable RPC, retryable error codes) using exponential backoff with jitter.
+- Do not retry malformed receipts, wrong-network receipts, or terminal authorization errors.
+- Treat repeated RPC failures as an availability incident and surface a user-safe message rather than raw errors.
+
 ## Integration Examples
 
 ### Retry Pattern
