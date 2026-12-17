@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan } from 'typeorm';
 import { randomUUID } from 'crypto';
@@ -11,6 +11,12 @@ import { AuditActionType } from '../audit-log/audit-log.entity';
 import { AnonymousConfession } from '../confession/entities/confession.entity';
 import { decryptConfession } from '../utils/confession-encryption';
 import { ConfigService } from '@nestjs/config';
+import type { ConfigType } from '@nestjs/config';
+import stellarReconciliationConfig, {
+  STELLAR_EVENT_RANGE_VERIFY_CRON,
+  STELLAR_RECONCILIATION_CRON,
+  STELLAR_SAGA_RECONCILIATION_CRON,
+} from '../config/stellar-reconciliation.config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   MultiContractSaga,
@@ -26,6 +32,7 @@ interface ReconciliationConfig {
   sagaBatchSize: number;
   sagaMaxRetries: number;
   sagaBackoffBaseMinutes: number;
+  sagaInterval: string;
 }
 
 /**
@@ -99,44 +106,15 @@ export class StellarReconciliationWorker {
     private readonly eventEmitter: EventEmitter2,
     private readonly eventRangeVerifier?: EventRangeVerifier,
   ) {
-    const envInterval = process.env.STELLAR_RECONCILIATION_INTERVAL;
-    this.config = {
-      interval: (envInterval as CronExpression) || '*/15 * * * *',
-      minAgeMinutes: parseInt(process.env.STELLAR_RECONCILIATION_MIN_AGE || '5', 10),
-      batchSize: parseInt(process.env.STELLAR_RECONCILIATION_BATCH_SIZE || '50', 10),
-      maxRetries: parseInt(process.env.STELLAR_RECONCILIATION_MAX_RETRIES || '5', 10),
-      backoffBaseMinutes: parseInt(process.env.STELLAR_RECONCILIATION_BACKOFF_BASE || '2', 10),
-      sagaBatchSize: parseInt(process.env.STELLAR_SAGA_RECONCILIATION_BATCH_SIZE || '50', 10),
-      sagaMaxRetries: parseInt(process.env.STELLAR_SAGA_RECONCILIATION_MAX_RETRIES || '5', 10),
-      sagaBackoffBaseMinutes: parseInt(
-        process.env.STELLAR_SAGA_RECONCILIATION_BACKOFF_BASE || '2',
-        10,
-      ),
-    };
-
-    this.eventRangeConfig = {
-      enabled:
-        (process.env.STELLAR_EVENT_RANGE_VERIFY_ENABLED || 'true') === 'true',
-      interval:
-        process.env.STELLAR_EVENT_RANGE_VERIFY_INTERVAL || '*/30 * * * *',
-      checkpointWindow: parseInt(
-        process.env.STELLAR_EVENT_RANGE_VERIFY_WINDOW || '10',
-        10,
-      ),
-      maxReprocessRanges: parseInt(
-        process.env.STELLAR_EVENT_RANGE_MAX_REPROCESS_RANGES || '5',
-        10,
-      ),
-      maxLedgersPerRange: parseInt(
-        process.env.STELLAR_EVENT_RANGE_MAX_LEDGERS_PER_RANGE || '1000',
-        10,
-      ),
-      reprocessEnabled:
-        (process.env.STELLAR_EVENT_RANGE_REPROCESS_ENABLED || 'true') === 'true',
-    };
+    const config =
+      this.configService.getOrThrow<
+        ConfigType<typeof stellarReconciliationConfig>
+      >('stellarReconciliation');
+    this.config = config.reconciliation;
+    this.eventRangeConfig = config.eventRange;
   }
 
-  @Cron(process.env.STELLAR_RECONCILIATION_INTERVAL || '*/15 * * * *')
+  @Cron(STELLAR_RECONCILIATION_CRON)
   async reconcilePendingAnchors() {
     const minAgeMs = this.config.minAgeMinutes * 60 * 1000;
 
@@ -199,7 +177,7 @@ export class StellarReconciliationWorker {
    * checkpoint, and (when enabled) triggers bounded, idempotent reprocessing
    * of the reported gap ranges. Never mutates anchor state directly.
    */
-  @Cron(process.env.STELLAR_EVENT_RANGE_VERIFY_INTERVAL || '*/30 * * * *')
+  @Cron(STELLAR_EVENT_RANGE_VERIFY_CRON)
   async verifyIndexedEventRanges(): Promise<void> {
     if (!this.eventRangeConfig.enabled) {
       return;
@@ -314,7 +292,7 @@ export class StellarReconciliationWorker {
    * marked UNKNOWN so it is surfaced for manual reconciliation instead of
    * being retried forever.
    */
-  @Cron(process.env.STELLAR_SAGA_RECONCILIATION_INTERVAL || '*/15 * * * *')
+  @Cron(STELLAR_SAGA_RECONCILIATION_CRON)
   async reconcilePartialSagas() {
     const sagas = await this.sagaRepository.find({
       where: [

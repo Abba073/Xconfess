@@ -7,8 +7,9 @@ import { AppService } from './app.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { getTypeOrmConfig } from './config/database.config';
-import { envValidationSchema } from './config/env.validation';
+import { validateEnvironment } from './config/env.validation';
 import appConfig from './config/app.config';
+import stellarReconciliationConfig from './config/stellar-reconciliation.config';
 import queryTimeoutConfig from './config/query-timeout.config';
 import requestSizeConfig from './config/request-size.config';
 import { UserModule } from './user/user.module';
@@ -72,13 +73,13 @@ import { TestingFixturesModule } from './testing-fixtures/testing-fixtures.modul
       load: [
         throttleConfig,
         appConfig,
+        stellarReconciliationConfig,
         exportConfig,
         integrityConfig,
         queryTimeoutConfig,
         requestSizeConfig,
       ],
-      validationSchema: envValidationSchema,
-      validationOptions: { abortEarly: false },
+      validate: validateEnvironment,
     }),
     CSRFModule,
     ThrottlerModule.forRootAsync({
