@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# check-openapi-drift.sh — Verify that committed OpenAPI-generated client files are
-# up-to-date with the backend Swagger spec metadata.
+# check-openapi-drift.sh — Verify API routes and reviewed consumer contract sources.
 #
-# Strategy: compare the API spec version and the list of controller-exported route
-# paths found in the backend source against a committed snapshot file
-# (xconfess-frontend/app/lib/api/generated/.api-snapshot.json).
+# The checked-in snapshot records the route count and fingerprints of backend
+# response sources and frontend consumer types. Generated clients are optional:
+# they are ignored by Git and are not required for clean-checkout CI.
 #
 # Exit codes:
 #   0 — snapshot is current or check is skipped (backend not running)
@@ -13,8 +12,7 @@
 # Usage (from repo root):
 #   bash scripts/check-openapi-drift.sh
 #
-# In CI the backend is not running, so the live-spec diff is skipped and the
-# snapshot existence + controller-path consistency check runs instead.
+# In CI the backend is not running, so the route and source snapshots are checked.
 #
 # To regenerate the snapshot after updating routes:
 #   npx tsx xconfess-frontend/scripts/generate-openapi-client.ts
@@ -27,6 +25,39 @@ SNAPSHOT_FILE="$SCRIPT_DIR/.api-snapshot.json"
 BACKEND_SRC="$REPO_ROOT/xconfess-backend/src"
 UPDATE_SNAPSHOT="${1:-}"
 DRIFT=0
+cd "$REPO_ROOT"
+CONTRACT_SOURCE_FILES=(
+  "xconfess-backend/src/auth/auth.controller.ts"
+  "xconfess-backend/src/auth/dto/login.dto.ts"
+  "xconfess-backend/src/auth/dto/register.dto.ts"
+  "xconfess-backend/src/confession/confession.controller.ts"
+  "xconfess-backend/src/confession/dto/confession-response.dto.ts"
+  "xconfess-backend/src/confession/dto/get-confessions.dto.ts"
+  "xconfess-backend/src/messages/messages.controller.ts"
+  "xconfess-backend/src/messages/messages.service.ts"
+  "xconfess-backend/src/messages/dto/message.dto.ts"
+  "xconfess-backend/src/notifications/notifications.controller.ts"
+  "xconfess-backend/src/notifications/services/notification.service.ts"
+  "xconfess-backend/src/notifications/dto/notification.dto.ts"
+  "xconfess-backend/src/data-export/data-export.controller.ts"
+  "xconfess-backend/src/data-export/data-export.service.ts"
+  "xconfess-backend/src/stellar/stellar.controller.ts"
+  "xconfess-backend/src/stellar/dto/stellar-config-response.dto.ts"
+  "xconfess-backend/src/common/filters/http-exception.filter.ts"
+  "xconfess-backend/src/common/validation/api-contracts.fixture.ts"
+  "xconfess-backend/src/common/validation/openapi-contract-validator.spec.ts"
+  "xconfess-backend/src/common/validation/openapi-contract-validator.ts"
+  "xconfess-frontend/app/lib/api/auth.ts"
+  "xconfess-frontend/app/lib/api/authService.ts"
+  "xconfess-frontend/app/lib/api/confessions.ts"
+  "xconfess-frontend/app/(dashboard)/messages/page.tsx"
+  "xconfess-frontend/app/types/notifications.ts"
+  "xconfess-frontend/app/lib/api/notification.ts"
+  "xconfess-frontend/app/lib/api/client.ts"
+  "xconfess-frontend/app/lib/api/errors.ts"
+  "xconfess-frontend/app/lib/api/stellar.ts"
+  "xconfess-frontend/app/lib/types/stellar.ts"
+)
 
 echo "=== OpenAPI / API Artifact Drift Check ==="
 echo ""
@@ -73,7 +104,10 @@ for f in types.ts api.ts index.ts; do
   fi
 done
 
-if [[ ${#MISSING_FILES[@]} -gt 0 ]]; then
+if [[ ${#MISSING_FILES[@]} -eq 3 ]]; then
+  echo "  ℹ  Generated outputs are absent (they are intentionally not committed)"
+  echo "     The checked-in contract fixtures are validated separately in CI."
+elif [[ ${#MISSING_FILES[@]} -gt 0 ]]; then
   echo "  ❌ Missing generated files in $GENERATED_DIR:"
   for f in "${MISSING_FILES[@]}"; do
     echo "     - $f"
@@ -129,11 +163,31 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# Check 4: snapshot timestamp vs generated files (freshness)
+# Check 4: source fingerprints for contract-critical files
+# Any source change requires reviewing the fixtures and refreshing this baseline.
+# ---------------------------------------------------------------------------
+echo "─── Check 4: consumer contract source fingerprints ───"
+CURRENT_CONTRACT_HASH=$(
+  sha256sum -- "${CONTRACT_SOURCE_FILES[@]}" | sha256sum | awk '{print $1}'
+)
+SNAPSHOT_CONTRACT_HASH=$(python3 -c \
+  "import json,sys; print(json.load(open(sys.argv[1])).get('contractSourceHash', ''))" \
+  "$SNAPSHOT_FILE")
+if [[ -z "$SNAPSHOT_CONTRACT_HASH" || "$CURRENT_CONTRACT_HASH" != "$SNAPSHOT_CONTRACT_HASH" ]]; then
+  echo "  ❌ Contract sources changed or their fingerprint is missing."
+  echo "     Review API_CONTRACT_FIXTURES and refresh the snapshot if intentional."
+  DRIFT=1
+else
+  echo "  ✅ Backend and consumer contract sources match the snapshot"
+fi
+echo ""
+
+# ---------------------------------------------------------------------------
+# Check 5: snapshot timestamp vs generated files (freshness)
 # If generated files are older than the most recently modified controller,
 # they may be stale.
 # ---------------------------------------------------------------------------
-echo "─── Check 4: generated file freshness ───"
+echo "─── Check 5: generated file freshness ───"
 
 NEWEST_CONTROLLER=$(find "$BACKEND_SRC" -name '*.controller.ts' -not -path '*/node_modules/*' \
   -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | awk '{print $2}' || true)
@@ -146,32 +200,40 @@ if [[ -n "$NEWEST_CONTROLLER" && -f "$GENERATED_DIR/api.ts" ]]; then
     echo "  ✅ Generated files are at least as new as the newest controller"
   fi
 else
-  echo "  ⚠  Could not compare timestamps — skipping freshness check"
+  echo "  ℹ  Generated api.ts is absent — freshness check is not applicable"
 fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# --update-snapshot: write a new snapshot based on current controller routes
+# --update-snapshot: write a new snapshot based on current source
 # ---------------------------------------------------------------------------
 if [[ "$UPDATE_SNAPSHOT" == "--update-snapshot" ]]; then
   echo "─── Updating snapshot ───"
   CURRENT_ROUTES=$(extract_controller_routes "$BACKEND_SRC")
   CURRENT_ROUTE_COUNT=$(echo "$CURRENT_ROUTES" | grep -c '.' || echo 0)
+  CURRENT_CONTRACT_HASH=$(
+    sha256sum -- "${CONTRACT_SOURCE_FILES[@]}" | sha256sum | awk '{print $1}'
+  )
 
-  python3 -c "
-import json, datetime
-data = {
-    'generatedAt': datetime.datetime.utcnow().isoformat() + 'Z',
-    'controllerRouteCount': $CURRENT_ROUTE_COUNT,
-    'note': 'Auto-generated by scripts/check-openapi-drift.sh --update-snapshot. Commit alongside regenerated client files.'
+  python3 - "$SNAPSHOT_FILE" "$CURRENT_ROUTE_COUNT" "$CURRENT_CONTRACT_HASH" <<'PY'
+import datetime
+import json
+import pathlib
+import sys
+
+snapshot_path = pathlib.Path(sys.argv[1])
+route_count = int(sys.argv[2])
+snapshot = {
+    "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    "controllerRouteCount": route_count,
+    "contractSourceHash": sys.argv[3],
+    "note": "Refresh only after reviewing the API consumer contract fixtures.",
 }
-with open('$SNAPSHOT_FILE', 'w') as f:
-    json.dump(data, f, indent=2)
-    f.write('\n')
-print('  Snapshot written: $SNAPSHOT_FILE')
-"
+snapshot_path.write_text(json.dumps(snapshot, indent=2) + "\n")
+print(f"  Snapshot written: {snapshot_path}")
+PY
   echo ""
-  echo "  ✅ Snapshot updated. Commit $SNAPSHOT_FILE alongside the generated client files."
+  echo "  ✅ Snapshot updated. Review it with the API contract fixtures before committing."
   exit 0
 fi
 
