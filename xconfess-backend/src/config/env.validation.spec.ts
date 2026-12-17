@@ -1,5 +1,5 @@
 import * as Joi from 'joi';
-import { envValidationSchema } from './env.validation';
+import { envValidationSchema, validateEnvironment } from './env.validation';
 
 describe('Environment Validation', () => {
   const baseConfig = {
@@ -52,7 +52,83 @@ describe('Environment Validation', () => {
         ...config,
         ADMIN_ACTION_APPROVAL_TTL_MINUTES: invalidTtl,
       });
+
+      it('defaults and bounds the graceful shutdown drain timeout', () => {
+        const config = {
+          ...baseConfig,
+          CONFESSION_ENCRYPTION_KEY: validKey,
+        };
+        const { error, value } = envValidationSchema.validate(config);
+
+        expect(error).toBeUndefined();
+        expect(value.SHUTDOWN_DRAIN_TIMEOUT_MS).toBe(15000);
+
+        const invalid = envValidationSchema.validate({
+          ...config,
+          SHUTDOWN_DRAIN_TIMEOUT_MS: 120001,
+        });
+        expect(invalid.error).toBeDefined();
+        expect(invalid.error!.message).toContain('SHUTDOWN_DRAIN_TIMEOUT_MS');
+      });
       expect(invalid.error).toBeDefined();
+    }
+  });
+
+  it('validates bounded Stellar worker settings and applies explicit defaults', () => {
+    const { error, value } = envValidationSchema.validate({
+      ...baseConfig,
+      CONFESSION_ENCRYPTION_KEY: validKey,
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.STELLAR_RECONCILIATION_MIN_AGE).toBe(5);
+    expect(value.STELLAR_SAGA_RECONCILIATION_BATCH_SIZE).toBe(50);
+    expect(value.STELLAR_EVENT_RANGE_VERIFY_ENABLED).toBe('true');
+
+    const invalid = envValidationSchema.validate({
+      ...baseConfig,
+      CONFESSION_ENCRYPTION_KEY: validKey,
+      STELLAR_EVENT_RANGE_VERIFY_WINDOW: 0,
+    });
+    expect(invalid.error).toBeDefined();
+    expect(invalid.error!.message).toContain(
+      'STELLAR_EVENT_RANGE_VERIFY_WINDOW',
+    );
+  });
+
+  it('redacts secret values from startup validation diagnostics', () => {
+    const secret = 'do-not-include-this-secret';
+    let diagnostic = '';
+
+    try {
+      validateEnvironment({
+        ...baseConfig,
+        JWT_SECRET: secret,
+        CONFESSION_ENCRYPTION_KEY: validKey,
+      });
+    } catch (error) {
+      if (error instanceof Error) diagnostic = error.message;
+    }
+
+    expect(diagnostic).toContain('JWT_SECRET');
+    expect(diagnostic).not.toContain(secret);
+  });
+
+  it('accepts each supported environment profile through startup validation', () => {
+    for (const NODE_ENV of [
+      'development',
+      'test',
+      'production',
+      'staging',
+    ]) {
+      expect(() =>
+        validateEnvironment({
+          ...baseConfig,
+          NODE_ENV,
+          APP_SECRET: 'a'.repeat(32),
+          CONFESSION_ENCRYPTION_KEY: validKey,
+        }),
+      ).not.toThrow();
     }
   });
 

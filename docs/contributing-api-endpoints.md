@@ -108,6 +108,7 @@ Use this checklist when adding a new backend endpoint to `xconfess-backend`.
 ## References
 
 - [Existing confession module](../xconfess-backend/src/confession/) — follow this pattern
+- [Cursor pagination contract](./cursor-pagination.md) — opaque signed cursors and response metadata
 - [Global exception filters](../xconfess-backend/src/common/filters/)
 - [Error codes](../xconfess-backend/src/common/errors/error-codes.ts)
 - [main.ts bootstrap](../xconfess-backend/src/main.ts) — global pipes, filters, CORS, Swagger

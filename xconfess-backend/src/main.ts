@@ -17,7 +17,10 @@ import { RequestCancellationMiddleware } from './middleware/request-cancellation
 import { WebSocketAdapter } from './websocket/websocket.adapter';
 import { AppLogger } from './logger/logger.service';
 import { configureRequestBodyParsing } from './common/request-body-limits';
-import { getSharedValidationPipeOptions } from './common/validation/validation-pipe';
+import {
+  createRequestDrainMiddleware,
+  ShutdownCoordinator,
+} from './shutdown/shutdown-coordinator';
 
 import {
   cookieParserMiddleware,
@@ -127,10 +130,16 @@ function buildHelmetOptions(policy: CspPolicy): Parameters<typeof helmet>[0] {
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   const configService = app.get(ConfigService);
+  const shutdownCoordinator = app.get(ShutdownCoordinator);
+  const logger = app.get(AppLogger);
+  const drainTimeoutMs =
+    configService.get<number>('SHUTDOWN_DRAIN_TIMEOUT_MS') ?? 15_000;
 
   // ── 1. Request-ID must be first so all downstream code sees it ───────────────
   const requestIdMiddleware = new RequestIdMiddleware();
   app.use(requestIdMiddleware.use.bind(requestIdMiddleware));
+
+  app.use(createRequestDrainMiddleware(shutdownCoordinator));
 
   // ── 1b. Request cancellation (issue #182) ──────────────────────────────────
   //    A disconnected client must not leave database queries or provider work
@@ -143,8 +152,6 @@ async function bootstrap() {
   // The configured budgets (issue #181) are applied when a ConfigService is
   // available; the built-in defaults are used otherwise.
   configureRequestBodyParsing(app, configService);
-
-  app.enableShutdownHooks();
 
   // ── 2. Security headers — single authoritative path for all HTTP responses ──
   //    SecurityMiddleware is intentionally NOT registered as a Nest middleware
@@ -169,7 +176,12 @@ async function bootstrap() {
   });
 
   // ── 4. WebSocket adapter — reads the same FRONTEND_URL ──────────────────────
-  app.useWebSocketAdapter(new WebSocketAdapter(app, configService));
+  const websocketAdapter = new WebSocketAdapter(
+    app,
+    configService,
+    shutdownCoordinator,
+  );
+  app.useWebSocketAdapter(websocketAdapter);
 
   // ── 5. Compression ──────────────────────────────────────────────────────────
   app.use(
@@ -278,11 +290,62 @@ async function bootstrap() {
     SwaggerModule.setup('api/docs', app, document);
   }
 
+  // Drain HTTP before app.close runs Nest lifecycle hooks for BullMQ, Redis,
+  // TypeORM, and other shared providers.
+  let shutdownPromise: Promise<void> | undefined;
+  const shutdown = (signal: NodeJS.Signals): Promise<void> => {
+    if (shutdownPromise) return shutdownPromise;
+
+    shutdownPromise = (async () => {
+      logger.warn(`Received ${signal}; starting graceful shutdown`, 'Shutdown');
+      shutdownCoordinator.beginShutdown();
+      websocketAdapter.beginShutdown();
+
+      const forceExitTimer = setTimeout(() => {
+        logger.error(
+          'Shutdown deadline exceeded; forcing process exit.',
+          undefined,
+          'Shutdown',
+        );
+        process.exit(1);
+      }, drainTimeoutMs + 30_000);
+
+      let closed = false;
+      try {
+        const drained = await shutdownCoordinator.waitForDrain(drainTimeoutMs);
+        if (!drained) {
+          logger.error(
+            `Proceeding with forced shutdown; ${shutdownCoordinator.activeRequestCount} HTTP request(s) did not drain.`,
+            undefined,
+            'Shutdown',
+          );
+        }
+
+        await app.close();
+        closed = true;
+        logger.log('Graceful shutdown completed.', 'Shutdown');
+      } catch (error) {
+        const trace = error instanceof Error ? error.stack : String(error);
+        logger.error('Graceful shutdown failed.', trace, 'Shutdown');
+        process.exitCode = 1;
+      } finally {
+        if (closed) clearTimeout(forceExitTimer);
+        process.removeListener('SIGTERM', onSigterm);
+        process.removeListener('SIGINT', onSigint);
+      }
+    })();
+
+    return shutdownPromise;
+  };
+  const onSigterm = () => void shutdown('SIGTERM');
+  const onSigint = () => void shutdown('SIGINT');
+  process.once('SIGTERM', onSigterm);
+  process.once('SIGINT', onSigint);
+
   const port = configService.get<number>('app.port', 3000);
   await app.listen(port);
 
   // ── Startup Summary ──────────────────────────────────────────────────────────
-  const logger = app.get(AppLogger);
   const env = configService.get<string>('NODE_ENV', 'development');
   const dbHost = configService.get<string>('DB_HOST', 'localhost');
   const dbPort = configService.get<number>('DB_PORT', 55432);

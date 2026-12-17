@@ -260,6 +260,11 @@ ENABLE_BACKGROUND_JOBS=true
 REPUTATION_RECONCILIATION_BATCH_SIZE=100
 ```
 
+Environment variables are validated before the application starts; invalid
+configuration prevents the server from serving traffic, and startup diagnostics
+redact configured secret values. Stellar anchor and event-range worker settings,
+including their defaults, are listed in `.env.example`.
+
 The scheduled reputation reconciliation worker runs only when
 `ENABLE_BACKGROUND_JOBS=true`. It resumes from a database checkpoint, processes
 at most one batch per schedule, and clamps the configured batch size to 1-500.

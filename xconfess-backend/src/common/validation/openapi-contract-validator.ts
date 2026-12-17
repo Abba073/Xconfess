@@ -25,7 +25,12 @@ export interface ClientTypeDefinition {
 export interface ContractDriftIssue {
   model: string;
   property: string;
-  kind: 'MISSING_PROPERTY' | 'TYPE_MISMATCH' | 'NULLABILITY_DRIFT' | 'DEFAULT_VALUE_DRIFT';
+  kind:
+    | 'MISSING_PROPERTY'
+    | 'UNEXPECTED_PROPERTY'
+    | 'TYPE_MISMATCH'
+    | 'NULLABILITY_DRIFT'
+    | 'DEFAULT_VALUE_DRIFT';
   expected: any;
   actual: any;
   message: string;
@@ -76,25 +81,31 @@ export class OpenApiContractValidator {
         });
       }
 
-      // Check nullability drift
       const isRequiredInOpenApi = requiredSet.has(propName);
-      if (isRequiredInOpenApi && (clientProp.optional || clientProp.nullable)) {
+      if (clientProp.optional === isRequiredInOpenApi) {
         issues.push({
           model: modelName,
           property: propName,
           kind: 'NULLABILITY_DRIFT',
-          expected: { required: true, nullable: false },
-          actual: { optional: clientProp.optional, nullable: clientProp.nullable },
-          message: `Nullability drift: ${modelName}.${propName} is required in OpenAPI but nullable/optional in client`,
+          expected: { optional: !isRequiredInOpenApi },
+          actual: { optional: clientProp.optional },
+          message: `Optionality drift for ${modelName}.${propName}: OpenAPI ${isRequiredInOpenApi ? 'requires' : 'allows omission'} the property`,
         });
       }
 
-      // Check default value drift if defined in OpenAPI
-      if (
-        openApiProp.default !== undefined &&
-        clientProp.defaultValue !== undefined &&
-        openApiProp.default !== clientProp.defaultValue
-      ) {
+      const openApiNullable = openApiProp.nullable ?? false;
+      if (clientProp.nullable !== openApiNullable) {
+        issues.push({
+          model: modelName,
+          property: propName,
+          kind: 'NULLABILITY_DRIFT',
+          expected: { nullable: openApiNullable },
+          actual: { nullable: clientProp.nullable },
+          message: `Nullability drift for ${modelName}.${propName}: OpenAPI nullable=${openApiNullable}, client nullable=${clientProp.nullable}`,
+        });
+      }
+
+      if (!Object.is(openApiProp.default, clientProp.defaultValue)) {
         issues.push({
           model: modelName,
           property: propName,
@@ -104,6 +115,18 @@ export class OpenApiContractValidator {
           message: `Default value mismatch for ${modelName}.${propName}: OpenAPI default is ${openApiProp.default}, client default is ${clientProp.defaultValue}`,
         });
       }
+    }
+
+    for (const propName of Object.keys(clientProps)) {
+      if (Object.prototype.hasOwnProperty.call(openApiProps, propName)) continue;
+      issues.push({
+        model: modelName,
+        property: propName,
+        kind: 'UNEXPECTED_PROPERTY',
+        expected: undefined,
+        actual: clientProps[propName].type,
+        message: `Client type '${modelName}' contains property '${propName}' that is absent from OpenAPI`,
+      });
     }
 
     return issues;

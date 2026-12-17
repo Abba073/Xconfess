@@ -7,8 +7,9 @@ import { AppService } from './app.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { getTypeOrmConfig } from './config/database.config';
-import { envValidationSchema } from './config/env.validation';
+import { validateEnvironment } from './config/env.validation';
 import appConfig from './config/app.config';
+import stellarReconciliationConfig from './config/stellar-reconciliation.config';
 import queryTimeoutConfig from './config/query-timeout.config';
 import requestSizeConfig from './config/request-size.config';
 import { UserModule } from './user/user.module';
@@ -63,7 +64,7 @@ import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { RateLimitGuard } from './rate-limit/rate-limit.guard';
 import { OpsModule } from './ops/ops.module';
 import { TestingFixturesModule } from './testing-fixtures/testing-fixtures.module';
-import { ApiVersioningModule } from './api-versioning/api-versioning.module';
+import { ShutdownCoordinator } from './shutdown/shutdown-coordinator';
 
 @Module({
   imports: [
@@ -73,13 +74,13 @@ import { ApiVersioningModule } from './api-versioning/api-versioning.module';
       load: [
         throttleConfig,
         appConfig,
+        stellarReconciliationConfig,
         exportConfig,
         integrityConfig,
         queryTimeoutConfig,
         requestSizeConfig,
       ],
-      validationSchema: envValidationSchema,
-      validationOptions: { abortEarly: false },
+      validate: validateEnvironment,
     }),
     CSRFModule,
     ThrottlerModule.forRootAsync({
@@ -197,6 +198,7 @@ import { ApiVersioningModule } from './api-versioning/api-versioning.module';
   controllers: [AppController],
   providers: [
     AppService,
+    ShutdownCoordinator,
     // Issue: layered, abuse-resistant rate limiting by anonymous identity,
     // account, IP reputation, route cost, and trusted admin bypasses.
     // Replaces the IP-only ThrottlerGuard as the global guard.

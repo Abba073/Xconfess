@@ -1,8 +1,9 @@
 import { IoAdapter } from '@nestjs/platform-socket.io';
-import { ServerOptions } from 'socket.io';
+import type { Server, ServerOptions } from 'socket.io';
 import { ConfigService } from '@nestjs/config';
 import { INestApplicationContext, Logger } from '@nestjs/common';
 import { createRequestCancellation } from '../common/cancellation/cancellation';
+import { ShutdownCoordinator } from '../shutdown/shutdown-coordinator';
 
 const logger = new Logger('WebSocketAdapter');
 
@@ -38,11 +39,20 @@ export function buildWebSocketServerOptions(
 }
 
 export class WebSocketAdapter extends IoAdapter {
+  private readonly servers = new Set<Server>();
+
   constructor(
     private app: INestApplicationContext,
     private configService: ConfigService,
+    private readonly shutdownCoordinator: ShutdownCoordinator,
   ) {
     super(app);
+  }
+
+  beginShutdown(): void {
+    for (const server of this.servers) {
+      server.disconnectSockets(true);
+    }
   }
 
   createIOServer(port: number, options?: ServerOptions): any {
@@ -51,6 +61,7 @@ export class WebSocketAdapter extends IoAdapter {
     const serverOptions = buildWebSocketServerOptions(corsOrigin, options);
 
     const server = super.createIOServer(port, serverOptions);
+    this.servers.add(server);
 
     /**
      * Global connection middleware — runs before any namespace/gateway logic.
@@ -66,6 +77,10 @@ export class WebSocketAdapter extends IoAdapter {
      * since that is a public channel that supports unauthenticated viewers.
      */
     server.use((socket: any, next: (err?: Error) => void) => {
+      if (this.shutdownCoordinator.isShuttingDown) {
+        return next(new Error('Server is shutting down'));
+      }
+
       const namespace: string =
         socket.nsp?.name ?? socket.handshake?.headers?.['x-namespace'] ?? '/';
       const ip: string =
