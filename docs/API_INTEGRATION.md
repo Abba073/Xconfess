@@ -73,6 +73,151 @@ Authorization: Bearer <access_token>
 
 These return the current authenticated user profile. Use whichever route best fits your integration.
 
+## Local webhook delivery test receiver
+
+Contributors can validate webhook signatures, retry behavior, and payload
+redaction locally without exposing a public endpoint or using real user data.
+
+### Running the receiver
+
+```bash
+npm run webhook:receiver
+```
+
+The receiver is a **test-only** tool:
+
+- It binds only to `127.0.0.1` (localhost) and is never reachable from other
+  hosts.
+- It refuses to start when `NODE_ENV=production` (or when production mode is
+  otherwise detected), exiting with a non-zero status.
+- It uses synthetic event fixtures only; no production credentials, data, or
+  network access are required.
+
+### Signature and replay validation
+
+Incoming deliveries are validated before being accepted:
+
+- The `X-Webhook-Timestamp` header must be present and within the allowed
+  clock-skew window; stale or future timestamps are rejected.
+- The `X-Webhook-Signature` header must match the HMAC computed over the
+  timestamp and raw request body using the local test secret.
+- Each delivery carries a unique `X-Webhook-Id`; replayed IDs are rejected to
+  prevent duplicate processing.
+
+Rejected deliveries return `401 Unauthorized` (invalid signature or timestamp)
+or `409 Conflict` (replayed delivery) and are logged with secrets redacted.
+
+### Synthetic fixtures
+
+Synthetic event fixtures live alongside the receiver under `scripts/` and are
+loaded by the local test workflow. They contain only fake identifiers and
+placeholder values and must never be replaced with production data.
+
+## Service-to-service authentication (internal jobs)
+
+Internal job callbacks and administrative automation authenticate with a
+narrowly scoped **service credential** that is distinct from browser cookies
+and user JWTs. Service credentials are only accepted on internal job and
+administrative automation routes; they are rejected on all public user routes.
+
+### Credential contract
+
+- A service credential is presented via the `X-Service-Credential` header (or
+  `Authorization: Service <credential>`). It is never accepted from cookies.
+- Each credential carries an explicit set of **scopes** (for example
+  `jobs:callback`, `admin:automation`). The server verifies the required scope
+  for each operation; a credential lacking the operation's scope is rejected
+  with `403 Forbidden`.
+- Credentials are **rotatable**: a credential has a stable identifier plus a
+  secret, and rotation issues a new secret while the previous secret remains
+  valid only for a bounded overlap window. Clients should rotate proactively
+  and never reuse a retired secret.
+- Credentials include **replay protection**: each request must carry a unique
+  `X-Service-Nonce` and a `X-Service-Timestamp` within the allowed clock-skew
+  window. Replayed or stale requests are rejected with `401 Unauthorized`.
+- Credential values are never echoed in responses and are redacted from logs
+  under every failure path (invalid, expired, wrong scope, or replayed).
+
+### Example request
+
+```http
+POST /api/internal/jobs/callback
+X-Service-Credential: <service-credential>
+X-Service-Nonce: 8f2c1a9e-4b7d-4c1e-9a2f-1d3e5b7c9a01
+X-Service-Timestamp: 2026-04-25T10:00:00.000Z
+Content-Type: application/json
+```
+
+### Integration guidance
+
+- Never send a service credential to public user routes; the server rejects it
+  there and the rejection is logged with the credential redacted.
+- Treat `401`/`403` on a service route as an authentication/authorization
+  boundary, not a transient error, and do not retry with a different
+  credential's scopes.
+- Generate a fresh nonce per request; retrying a failed request requires a new
+  nonce and timestamp.
+
+## Feature-flag lifecycle
+
+Optional server-side capabilities are gated by a validated feature-flag registry
+rather than ad-hoc environment checks. Each flag has typed metadata, a default
+state, and explicit rollout, kill-switch, and retirement semantics.
+
+### Contract
+
+- Flags are identified by bounded, stable identifiers (for example
+  `confession_anchoring`). Unknown flag identifiers fail validation and are
+  rejected rather than silently treated as disabled.
+- Security-sensitive flags (for example authentication or authorization
+  controls) are server-controlled only. Client-supplied headers, query
+  parameters, or request bodies can never override them.
+- Evaluation helpers resolve a flag's effective state from its metadata and
+  default behavior, honoring kill-switch and retirement states before rollout
+  percentages.
+- Logs reference flags by bounded identifier only; they never include raw
+  client input or unbounded values.
+
+### Integration guidance
+
+Clients should not attempt to toggle or infer server-side flags. Treat a
+disabled or retired capability as unavailable and surface a neutral message;
+do not retry with client-supplied overrides.
+
+## Contract capability compatibility
+
+Optional Stellar features depend on capabilities that may not be present in the
+deployed contract. Clients can query a safe, read-only compatibility endpoint
+before attempting any feature-specific transaction.
+
+`GET /api/stellar/capabilities`
+
+Response:
+
+```json
+{
+  "network": "testnet",
+  "contractId": "C...",
+  "capabilities": {
+    "confessionAnchoring": { "supported": true },
+    "tipSplitting": { "supported": false, "reason": "Contract does not expose tip splitting" }
+  }
+}
+```
+
+### Contract
+
+- The endpoint is read-only and never submits a transaction.
+- Each capability reports `supported: true|false`; unsupported capabilities
+  include a safe, nontechnical `reason` suitable for display to end users.
+- `network` identifies the network the backend is configured for. Clients must
+  compare it against their own expected network and surface a distinct
+  "network mismatch" state rather than treating it as an unsupported capability.
+- When a capability is unsupported, clients must disable the corresponding
+  action and explain why; they must never attempt the transaction.
+- Feature-independent flows (browsing, authentication, profile management)
+  remain fully usable regardless of capability support.
+
 ## Error-code mapping
 
 Contract, backend, and frontend errors are mapped through a single checked-in
@@ -80,171 +225,6 @@ error registry so that a contract error never surfaces as an unsafe or
 misleading message to users.
 
 ### Contract
-
-- Every public error code in the registry has a mapped, safe user-facing
-  message.
-- Unknown or unmapped error codes fall back to a neutral message (for example,
-  "Something went wrong. Please try again.") rather than echoing raw details.
-- Raw panic messages, XDR blobs, stack traces, and other internal diagnostics
-  are never rendered to end users; they are logged server-side only.
-- Backend normalization maps contract error codes to stable API error codes
-  before responses are returned to clients.
-
-### Integration guidance
-
-Clients should branch on the stable API error code, not on message text, and
-should treat unknown codes as the neutral fallback. Do not display raw error
-payloads from the contract layer to users.
-
-## Account ownership boundaries
-
-Resources owned by an account (confessions, messages, notifications, exports,
-and account deletion jobs) are only returned to principals that are explicitly
-authorized for them. Every service that exposes owned resources declares the
-principals it supports, and requests from any other principal are rejected
-rather than silently returning data.
-
-### Supported principals
-
-| Principal | Description |
-|-----------|-------------|
-| `owner` | The authenticated account that owns the resource. |
-| `unrelated` | A different authenticated account that does not own the resource. |
-| `anonymous` | A request with no valid access token. |
-| `admin` | An authenticated account with the administrator role. |
-
-### Contract
-
-- `owner` — may read and mutate their own resources.
-- `unrelated` — must never receive another account's resource; the API responds
-  with `403 Forbidden` (or `404 Not Found` where existence must not be leaked).
-- `anonymous` — must never receive owned resources; the API responds with
-  `401 Unauthorized`.
-- `admin` — may access resources only where the service explicitly declares
-  administrator support; otherwise the same `403`/`404` rules apply.
-
-If a service does not declare a principal as supported, requests from that
-principal fail closed. Integrations should treat any `401`/`403`/`404` on an
-owned resource as an authorization boundary, not a transient error, and must
-not retry with a different principal's credentials.
-
-## Cursor pagination contract
-
-List endpoints that support cursor pagination return a `nextCursor` token and
-accept it back via the `cursor` query parameter. Cursors are opaque, signed
-tokens bound to the ordering key and the requesting principal; clients must
-treat them as opaque strings and never construct or modify them.
-
-### Consistency semantics
-
-- Ordering is stable and deterministic (typically `createdAt DESC, id DESC`).
-- Records inserted **after** a page request are not retroactively included in
-  earlier pages; they appear on subsequent pages according to the ordering key.
-- Records deleted between page requests are skipped without shifting the
-  cursor position, so clients never see duplicates or skipped stable records.
-- A cursor that has been tampered with, is malformed, or is bound to a
-  different principal is rejected with `400 Bad Request`.
-- When no further records exist, the response returns an empty `items` array
-  and `nextCursor: null` (the terminal page).
-
-### Example
-
-`GET /api/confessions?limit=20&cursor=<nextCursor>`
-
-```json
-{
-  "items": [ { "id": 42, "createdAt": "2026-04-25T10:00:00.000Z" } ],
-  "nextCursor": "eyJpZCI6NDIsImNyZWF0ZWRBdCI6IjIwMjYtMDQtMjVUMTA6MDA6MDAuMDAwWiJ9.sig"
-}
-```
-
-Terminal page:
-
-```json
-{
-  "items": [],
-  "nextCursor": null
-}
-```
-
-## Login anomaly detection and step-up challenges
-
-Login attempts are scored for risk. High-risk attempts require a second factor
-(step-up challenge) or are blocked, depending on the configured policy. Every
-anomaly and step-up event is correlated by a `requestId` so operators can trace
-a single attempt end to end.
-
-### Anomaly signals
-
-| Signal              | Description |
-|---------------------|-------------|
-| `credential_stuffing` | Many distinct accounts attempted from the same source in a short window. |
-| `impossible_travel`   | Two successful logins from geographically distant locations within an implausible time window. |
-| `velocity`            | Login attempt rate for an account or source exceeds the configured threshold. |
-| `device_novelty`      | Login from a device fingerprint not previously seen for the account. |
-| `ip_novelty`          | Login from an IP address/ASN not previously seen for the account. |
-
-### Risk scoring
-
-Each signal contributes a weighted score; the sum is clamped to `0–100`.
-
-| Signal              | Weight |
-|---------------------|--------|
-| `credential_stuffing` | 40 |
-| `impossible_travel`   | 35 |
-| `velocity`            | 20 |
-| `device_novelty`      | 15 |
-| `ip_novelty`          | 10 |
-
-Policy thresholds:
-
-- `score < 40` — allow, no challenge.
-- `40 ≤ score < 70` — require a step-up challenge (second factor).
-- `score ≥ 70` — block the attempt.
-
-### Step-up challenge flow
-
-When a login is challenged, the login response does not return an access token.
-Instead it returns a challenge that must be completed before a token is issued.
-
-`POST /api/auth/login` (challenged) response:
-
-```json
-{
-  "status": "step_up_required",
-  "requestId": "req_5b1e9c",
-  "challengeId": "chal_2f7a",
-  "riskScore": 55,
-  "signals": ["device_novelty", "ip_novelty"],
-  "expiresAt": "2026-04-25T10:05:00.000Z"
-}
-```
-
-Complete the challenge:
-
-`POST /api/auth/login/step-up`
-
-```json
-{
-  "challengeId": "chal_2f7a",
-  "code": "123456"
-}
-```
-
-On success the normal login response (with `access_token`) is returned. On
-failure the challenge can be retried until `expiresAt`, after which a new login
-attempt is required.
-
-Blocked attempts return `403 Forbidden`:
-
-```json
-{
-  "status": "blocked",
-  "requestId": "req_5b1e9c",
-  "riskScore": 80,
-  "signals": ["credential_stuffing", "velocity"]
-}
-```
 
 ## Public anchor receipt checksums
 
