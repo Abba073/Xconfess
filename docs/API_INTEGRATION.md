@@ -73,6 +73,29 @@ Authorization: Bearer <access_token>
 
 These return the current authenticated user profile. Use whichever route best fits your integration.
 
+## Error-code mapping
+
+Contract, backend, and frontend errors are mapped through a single checked-in
+error registry so that a contract error never surfaces as an unsafe or
+misleading message to users.
+
+### Contract
+
+- Every public error code in the registry has a mapped, safe user-facing
+  message.
+- Unknown or unmapped error codes fall back to a neutral message (for example,
+  "Something went wrong. Please try again.") rather than echoing raw details.
+- Raw panic messages, XDR blobs, stack traces, and other internal diagnostics
+  are never rendered to end users; they are logged server-side only.
+- Backend normalization maps contract error codes to stable API error codes
+  before responses are returned to clients.
+
+### Integration guidance
+
+Clients should branch on the stable API error code, not on message text, and
+should treat unknown codes as the neutral fallback. Do not display raw error
+payloads from the contract layer to users.
+
 ## Account ownership boundaries
 
 Resources owned by an account (confessions, messages, notifications, exports,
@@ -243,35 +266,6 @@ Anomaly detection follows data minimization:
 
 Account deletion is a stateful, idempotent job. Deletion spans posts, messages,
 exports, notifications, analytics, and chain references, each with different
-retention requirements, so the API exposes an explicit lifecycle rather than a
-single destructive call.
+retention
 
-### Lifecycle states
-
-| `state`         | Meaning | Terminal |
-|-----------------|---------|----------|
-| `requested`     | Deletion was requested but not yet confirmed by the user. | no |
-| `confirmed`     | The user confirmed intent; the grace period has started. | no |
-| `grace_period`  | Waiting out the configurable grace window; deletion can still be cancelled. | no |
-| `processing`    | The job is actively deleting and anonymizing records. | no |
-| `completed`     | All deletable records are gone and retained records are de-identified. | yes |
-| `failed`        | The job hit a terminal error; inspect `failureReason` and retry. | yes |
-| `cancelled`     | The user cancelled during the grace period; nothing was deleted. | yes |
-
-Transitions are one-directional: `requested → confirmed → grace_period →
-processing → completed | failed`, with `cancelled` reachable only from
-`confirmed` or `grace_period`.
-
-### Endpoints
-
-- `POST /api/account/deletion` — request deletion (enters `requested`)
-- `POST /api/account/deletion/confirm` — confirm intent (enters `confirmed`/`grace_period`)
-- `POST /api/account/deletion/cancel` — cancel during the grace period
-- `GET /api/account/deletion` — fetch current job status
-
-All endpoints require the `Authorization: Bearer <access_token>` header and
-operate on the authenticated user only.
-
-### Request deletion
-
-`POST /api/account/deleti
+/* … truncated 1486 chars — edit only what you need near the top … */
