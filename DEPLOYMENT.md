@@ -17,6 +17,46 @@ npm run check:release-compatibility && npm run secret-scan:artifacts
 compatible with the schema version it will run against. `secret-scan:artifacts`
 scans build and release artifacts for leaked credentials. Both must pass.
 
+## Frontend-backend compatibility handshake
+
+Rolling deployments need a safe compatibility signal so the frontend can detect
+an incompatible backend API before users encounter broken core flows. The
+backend exposes a versioned, non-sensitive capability document from
+`xconfess-backend/src/health/`, and `scripts/post-deploy-verify.js` checks it
+during post-deploy verification.
+
+### Capability document
+
+The endpoint returns a versioned document describing the API contract the
+backend currently serves:
+
+| Field | Description |
+| --- | --- |
+| `schemaVersion` | Version of the capability document shape itself. |
+| `apiVersion` | Backend API contract version the frontend must be compatible with. |
+| `requiredCapabilities` | Capabilities the frontend requires; a mismatch fails the gate. |
+| `optionalCapabilities` | Capabilities the frontend can run without; absence degrades explicitly. |
+
+The document is non-sensitive: it never includes environment variables,
+credentials, connection strings, internal hostnames, or build metadata that
+could reveal deployment secrets.
+
+### Gate semantics
+
+- **Success** — the document is reachable, its `schemaVersion` is understood,
+  and every required version/capability matches the frontend's expectations.
+- **Validation** — a missing or malformed document, or an incompatible
+  `apiVersion` / required capability, fails the gate and blocks promotion.
+- **Optional capabilities** — when an optional capability is unavailable, the
+  gate records an explicit degradation notice rather than failing; the
+  frontend disables the dependent flow instead of breaking core flows.
+- **Authorization / privacy** — the endpoint is unauthenticated and read-only,
+  and reveals no environment secrets; verification must not require production
+  credentials.
+- **Failure / retry** — transient fetch failures are retried with backoff
+  before the gate fails, so a briefly unavailable backend during rollout does
+  not produce a false negative.
+
 ## Contributor workflow: migration-backed features
 
 A migration-backed feature ships in five ordered stages. Each stage has a
