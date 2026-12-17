@@ -73,6 +73,40 @@ Authorization: Bearer <access_token>
 
 These return the current authenticated user profile. Use whichever route best fits your integration.
 
+## Contract capability compatibility
+
+Optional Stellar features depend on capabilities that may not be present in the
+deployed contract. Clients can query a safe, read-only compatibility endpoint
+before attempting any feature-specific transaction.
+
+`GET /api/stellar/capabilities`
+
+Response:
+
+```json
+{
+  "network": "testnet",
+  "contractId": "C...",
+  "capabilities": {
+    "confessionAnchoring": { "supported": true },
+    "tipSplitting": { "supported": false, "reason": "Contract does not expose tip splitting" }
+  }
+}
+```
+
+### Contract
+
+- The endpoint is read-only and never submits a transaction.
+- Each capability reports `supported: true|false`; unsupported capabilities
+  include a safe, nontechnical `reason` suitable for display to end users.
+- `network` identifies the network the backend is configured for. Clients must
+  compare it against their own expected network and surface a distinct
+  "network mismatch" state rather than treating it as an unsupported capability.
+- When a capability is unsupported, clients must disable the corresponding
+  action and explain why; they must never attempt the transaction.
+- Feature-independent flows (browsing, authentication, profile management)
+  remain fully usable regardless of capability support.
+
 ## Error-code mapping
 
 Contract, backend, and frontend errors are mapped through a single checked-in
@@ -245,27 +279,3 @@ Blocked attempts return `403 Forbidden`:
   "signals": ["credential_stuffing", "velocity"]
 }
 ```
-
-### Correlation by request ID
-
-Every login attempt is assigned a `requestId`. The same `requestId` is echoed on
-the login response, the step-up challenge, and any anomaly/step-up event emitted
-to operators, so a single attempt can be reconstructed across systems. Clients
-should log the `requestId` from responses for support and debugging.
-
-### Privacy limits
-
-Anomaly detection follows data minimization:
-
-- Only derived signals and scores are stored; raw credentials are never retained.
-- IP addresses and device fingerprints are stored as salted hashes, not raw values.
-- Signal history is retained for a bounded window (default 30 days) and then purged.
-- Operators see signal names and scores, not raw sensitive identifiers.
-
-## Account deletion orchestration
-
-Account deletion is a stateful, idempotent job. Deletion spans posts, messages,
-exports, notifications, analytics, and chain references, each with different
-retention
-
-/* … truncated 1486 chars — edit only what you need near the top … */
