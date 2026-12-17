@@ -20,6 +20,14 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm install --global npm@10.9.3
       - run: npm ci --include=optional --no-audit --no-fund
+      - name: Validate backend and consumer API contracts
+        working-directory: xconfess-backend
+        run: >-
+          npm test --
+          --runTestsByPath
+          src/common/validation/openapi-contract-validator.spec.ts
+      - name: Check OpenAPI route snapshot
+        run: bash scripts/check-openapi-drift.sh
       - name: Enforce selected guard branch coverage
         run: npm run guard:branch-coverage
       - name: Validate route cache policy manifest
