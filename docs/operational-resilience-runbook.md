@@ -419,6 +419,31 @@ To roll back to IP-only throttling:
 2. Confirm the guard is bypassed by checking the `/health/status` endpoint for `rateLimit: "disabled by config"`.
 3. Re-enable once the root cause is understood. The Redis keys expire naturally, so no manual cleanup is required.
 
+---
+
+## 6. Application maintenance mode (#616)
+
+The application-level maintenance policy is stored in the shared
+`ops.maintenance` feature flag, so all backend instances observe the same
+state. Changes use the existing admin feature-flag audit trail.
+
+- Read current state: `GET /api/ops/maintenance`
+- Enable or disable: `POST /api/ops/maintenance` with an admin bearer token and
+  `{"enabled":true}` or `{"enabled":false}`.
+- While enabled, `GET`, `HEAD`, and `OPTIONS` requests remain available.
+  Mutations receive a user-safe `503` response with code `MAINTENANCE_MODE`.
+- Login, logout, token refresh, and the admin maintenance toggle remain
+  available so users can recover and operators can reverse the mode. Their
+  route-level authorization still applies.
+
+Before enabling, verify the reason and expected window with the incident lead,
+then inspect the current state. After enabling, check the status endpoint and
+health/readiness probes; confirm mutating requests are rejected and public-safe
+reads still work. Disable the policy through the same admin endpoint after
+maintenance and confirm the status is disabled before resuming normal writes.
+Do not use the read-only mode as a substitute for stopping a dangerous
+background worker or repairing a database outage.
+
 ### Testing
 
 - `unit`: `xconfess-backend/src/rate-limit/rate-limit.service.spec.ts` covers each layer, bypasses, and fail-closed behaviour.

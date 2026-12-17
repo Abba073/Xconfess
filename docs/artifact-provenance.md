@@ -59,6 +59,21 @@ gh attestation verify xconfess-backend-<sha>.tar.gz \
 A non-zero exit code means the artifact is unverifiable and the deploy should
 be aborted.
 
+## Linking post-deploy verification history
+
+Pass the deployed artifact's SHA-256 to the post-deploy verifier so its
+bounded local history summary can be correlated with the provenance manifest:
+
+```bash
+export ARTIFACT_SHA256="$(sha256sum /path/to/deployed-artifact.tar.gz | cut -d ' ' -f1)"
+npm run post-deploy:verify:staging
+```
+
+The verifier stores the digest with the environment, commit, run ID, and
+aggregate check outcomes under `post-deploy-evidence/history/`. See
+[`post-deploy-verification-history.md`](post-deploy-verification-history.md)
+for retention and privacy details.
+
 ## SBOM contents
 
 The CycloneDX JSON SBOMs (`sbom-backend-*.cdx.json`, `sbom-frontend-*.cdx.json`)

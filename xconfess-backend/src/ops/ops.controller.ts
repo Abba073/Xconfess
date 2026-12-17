@@ -10,11 +10,18 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IsEnum, IsNumber, Max, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsNumber, Max, Min } from 'class-validator';
 import { AdminGuard } from '../auth/admin.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { GetUser } from '../auth/get-user.decorator';
 import { JourneyReliabilityService } from './journey-reliability.service';
 import { JourneyName, JourneyOutcome } from './entities/journey-operation.entity';
+import { MaintenanceModeService } from './maintenance-mode.service';
+
+export class SetMaintenanceModeDto {
+  @IsBoolean()
+  enabled: boolean;
+}
 
 export class RecordJourneyOperationDto {
   @IsEnum(['publish', 'report', 'review'])
@@ -32,7 +39,10 @@ export class RecordJourneyOperationDto {
 @ApiTags('Operations')
 @Controller('ops')
 export class OpsController {
-  constructor(private readonly journeyReliability: JourneyReliabilityService) {}
+  constructor(
+    private readonly journeyReliability: JourneyReliabilityService,
+    private readonly maintenanceMode: MaintenanceModeService,
+  ) {}
 
   @Get('journey-signals')
   @ApiOperation({
@@ -41,6 +51,30 @@ export class OpsController {
   @ApiResponse({ status: 200, description: 'Privacy-safe aggregate journey signals' })
   getJourneySignals() {
     return this.journeyReliability.getSignals();
+  }
+
+  @Get('maintenance')
+  @ApiOperation({ summary: 'Read the application maintenance mode state' })
+  getMaintenanceStatus() {
+    return this.maintenanceMode.getStatus();
+  }
+
+  @Post('maintenance')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+  @ApiOperation({ summary: 'Enable or disable application maintenance mode' })
+  @ApiResponse({
+    status: 200,
+    description: 'Maintenance mode state changed and audited',
+  })
+  @ApiResponse({ status: 403, description: 'Admin authorization required' })
+  setMaintenanceMode(
+    @Body() dto: SetMaintenanceModeDto,
+    @GetUser('id') actorId: string,
+  ) {
+    return this.maintenanceMode.setEnabled(dto.enabled, String(actorId));
   }
 
   @Post('journey-signals/operations')
