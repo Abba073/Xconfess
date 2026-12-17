@@ -397,3 +397,6 @@ When adding a new API endpoint, follow the [API endpoint contributor checklist](
 
 <!-- handsoff-issue-357 -->
 - #357: [Advanced] Add reader-side controls for sensitive-content categories
+
+<!-- handsoff-issue-598 -->
+- #598: [Advanced] Add frontend tests for stale session responses after logout
