@@ -27,11 +27,11 @@ describe('cursor.util', () => {
       expect(decoded).toEqual(cursor);
     });
 
-    it('produces valid base64', () => {
+    it('produces a payload and signature', () => {
       const encoded = encodeCursor({ id: '1', created_at: '2026-01-01' });
-      // Should not throw when decoded from base64
-      const buf = Buffer.from(encoded, 'base64');
-      expect(buf.toString('utf8')).toContain('"id"');
+      const [payload, signature] = encoded.split('.');
+      expect(Buffer.from(payload, 'base64url').toString('utf8')).toContain('"id"');
+      expect(signature).toBeTruthy();
     });
   });
 
@@ -44,21 +44,21 @@ describe('cursor.util', () => {
       expect(decodeCursor('')).toBeUndefined();
     });
 
-    it('returns undefined for invalid base64', () => {
-      expect(decodeCursor('!!!not-base64!!!')).toBeUndefined();
+    it('rejects invalid signatures and malformed payloads', () => {
+      expect(() => decodeCursor('!!!not-base64!!!')).toThrow();
     });
 
-    it('returns undefined for valid base64 but invalid JSON', () => {
-      const notJson = Buffer.from('this is not json').toString('base64');
-      expect(decodeCursor(notJson)).toBeUndefined();
+    it('rejects a cursor whose payload has been tampered with', () => {
+      const encoded = encodeCursor({ id: '1', created_at: '2026-01-01' });
+      const [payload, signature] = encoded.split('.');
+      const tamperedPayload = Buffer.from(
+        JSON.stringify({ id: '2', created_at: '2026-01-01' }),
+      ).toString('base64url');
+      expect(() => decodeCursor(`${tamperedPayload}.${signature}`)).toThrow();
     });
 
-    it('returns undefined for totally random base64', () => {
-      const random = Buffer.from(Math.random().toString()).toString('base64');
-      // Might parse as valid JSON (e.g. a number), so just ensure it doesn't throw
-      const result = decodeCursor(random);
-      // Either undefined or a parsed value — no exception
-      expect(typeof result === 'undefined' || typeof result === 'object').toBe(true);
+    it('rejects an oversized cursor', () => {
+      expect(() => decodeCursor('x'.repeat(2049))).toThrow();
     });
   });
 
