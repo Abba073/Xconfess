@@ -56,6 +56,8 @@
     "ci:coverage": "npm run backend:test:coverage",
     "ci:doc-audit": "node scripts/doc-command-audit.js",
     "ci:doc-links": "node scripts/check-doc-links.js",
+    "ci:select-tests": "node scripts/select-changed-tests.js",
+    "ci:select-tests:test": "node --test scripts/__tests__/select-changed-tests.test.js",
     "ci": "npm run ci:doc-audit && npm run ci:doc-links && npm run ci:backend && npm run ci:frontend && npm run ci:contract",
     "deploy:preflight": "npm run contracts:verify-env && node scripts/deploy-preflight.js",
     "deploy:smoke": "node scripts/deployed-smoke.js",
@@ -113,9 +115,6 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.9.1",
-    "@cyclonedx/spdx": "^1.11.0",
-    "@playwright/test": "^1.44.0",
-    "eslint": "^8.57.0",
-    "jest": "^29.7.0"
-  }
-}
+    "@cyclonedx/spdx": "^1.11.0
+
+/* … truncated 91 chars — edit only what you need near the top … */

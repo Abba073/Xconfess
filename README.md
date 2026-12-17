@@ -400,3 +400,9 @@ When adding a new API endpoint, follow the [API endpoint contributor checklist](
 
 <!-- handsoff-issue-598 -->
 - #598: [Advanced] Add frontend tests for stale session responses after logout
+
+<!-- handsoff-issue-600 -->
+- #600: [Advanced] Add a deterministic local email preview and snapshot suite
+
+<!-- handsoff-issue-601 -->
+- #601: [Advanced] Add frontend hydration determinism tests for privacy-sensitive routes

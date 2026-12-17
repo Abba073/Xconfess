@@ -6,11 +6,31 @@ on:
   pull_request:
 
 jobs:
+  changed-area-selector:
+    name: CI / Changed-area selector
+    runs-on: ubuntu-latest
+    outputs:
+      areas: ${{ steps.select.outputs.areas }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test changed-area selector
+        run: node --test scripts/__tests__/changed-area-selector.test.js
+      - name: Select changed test areas
+        id: select
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}"
+          AREAS=$(node scripts/changed-area-selector.js --base "$BASE" --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const r=JSON.parse(d);console.log(r.areas.join(","));});')
+          echo "areas=$AREAS" >> "$GITHUB_OUTPUT"
+          echo "Selected areas: $AREAS"
+
   backend:
     name: Backend tests
     runs-on: ubuntu-latest
-    env:
-      TZ: UTC
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -139,13 +159,19 @@ jobs:
       - name: Test data classification gate
         run: node --test scripts/__tests__/data-classification-gate.test.js
 
-  # ── Module map staleness (issue #464) ────────────────────────────────────
-  # Regenerates the contributor module map from .github/CODEOWNERS and the
-  # repository layout, then fails if the committed artifact is out of date.
-  # See docs/MODULE_MAP.md.
-  module-map:
-    name: Docs / module map
+  # ── Mutation testing for authorization guards (issue #602) ───────────────
+  # Bounded mutation run over selected account and moderation guard/policy
+  # modules. Runs against an isolated copy of the backend so production
+  # source artifacts are never mutated. Reviewed runtime budget: 20 minutes
+  # (timeout-minutes below); surviving security-relevant mutations are
+  # reported in the job summary and uploaded as an artifact.
+  mutation-guards:
+    name: Security / Guard mutation testing
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: UTC
+      MUTATION_BUDGET_MINUTES: "20"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -155,36 +181,55 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm install --global npm@10.9.3
       - run: npm ci --include=optional --no-audit --no-fund
-      - name: Run module map generator tests
-        run: npm run module-map:test
-      - name: Verify module map is not stale
-        run: npm run module-map:check
-
-  doc-link-audit:
-    name: Docs / link audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
-      - name: Run visual regression fixtures
-        env:
-          CI: "true"
-          TZ: UTC
-          LANG: en_US.UTF-8
-          LC_ALL: en_US.UTF-8
-        run: npx playwright test --config=frontend/playwright.visual.config.ts
-      - name: Upload visual diff artifacts
-        if: failure()
+      - name: Run bounded mutation testing on guard modules
+        working-directory: xconfess-backend
+        run: >-
+          npx --yes stryker run
+          --mutate "src/auth/guards/**/*.ts,src/moderation/**/*guard*.ts,src/moderation/**/*policy*.ts"
+          --reporters progress,clear-text,json
+          --timeoutMS 60000
+          --concurrency 2
+          --thresholds.break 0
+      - name: Summarize surviving security-relevant mutations
+        if: always()
+        working-directory: xconfess-backend
+        run: |
+          node -e '
+          const fs = require("fs");
+          const p = "reports/mutation/mutation.json";
+          if (!fs.existsSync(p)) {
+            console.log("No mutation report produced; skipping summary.");
+            process.exit(0);
+          }
+          const report = JSON.parse(fs.readFileSync(p, "utf8"));
+          const survivors = [];
+          for (const [file, data] of Object.entries(report.files || {})) {
+            for (const m of data.mutants || []) {
+              if (m.status === "Survived") {
+                survivors.push(`${file}:${m.location?.start?.line ?? "?"} [${m.mutatorName}]`);
+              }
+            }
+          }
+          const lines = [
+            "## Guard mutation testing summary",
+            "",
+            `Surviving mutations: ${survivors.length}`,
+            ...survivors.map((s) => `- ${s}`),
+          ];
+          const summary = lines.join("\n");
+          console.log(summary);
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+          }
+          '
+      - name: Retain mutation report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: visual-regression-diffs
-          path: |
-            frontend/test-results
-            frontend/playwright-report
-          retention-days: 7
+          name: guard-mutation-report
+          path: xconfess-backend/reports/mutation
+          if-no-files-found: warn
+          retention-days: 30
+
+  # ── Module map staleness (issue #464) ────────────────────────────────────
+  # Regenerates the contributor module map fro

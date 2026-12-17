@@ -226,34 +226,26 @@ misleading message to users.
 
 ### Contract
 
-- Every public error code in the registry has a mapped, safe user-facing
-  message.
-- Unknown or unmapped error codes fall back to a neutral message (for example,
-  "Something went wrong. Please try again.") rather than echoing raw details.
-- Raw panic messages, XDR blobs, stack traces, and other internal diagnostics
-  are never rendered to end users; they are logged server-side only.
-- Backend normalization maps contract error codes to stable API error codes
-  before responses are returned to clients.
+## Public anchor receipt checksums
+
+Public anchor receipts are tamper-evident. The backend computes a canonical
+checksum when a receipt is generated and re-verifies it whenever the receipt is
+retrieved or downloaded. If the stored receipt data no longer matches the
+checksum, the request is rejected rather than returning a corrupted artifact.
+
+### Checksum contract
+
+- The checksum is a deterministic digest over the canonical receipt payload.
+- Equivalent receipt data always produces the same digest, regardless of key
+  ordering or formatting.
+- Secret material and user-identifying fields (for example tokens, emails, and
+  account identifiers) are excluded from the checksum input.
+- Altered receipt data fails verification and is rejected with a stable error
+  code; clients should not retry a failed verification with modified data.
 
 ### Integration guidance
 
-Clients should branch on the stable API error code, not on message text, and
-should treat unknown codes as the neutral fallback. Do not display raw error
-payloads from the contract layer to users.
-
-## Account ownership boundaries
-
-Resources owned by an account (confessions, messages, notifications, exports,
-and account deletion jobs) are only returned to principals that are explicitly
-authorized for them. Every service that exposes owned resources declares the
-principals it supports, and requests from any other principal are rejected
-rather than silently returning data.
-
-### Supported principals
-
-| Principal | Description |
-|-----------|-------------|
-| `owner` | The authenticated account that owns the resource. |
-| `unrelated` | A different authenticated account
-
-/* … truncated 2117 chars — edit only what you need near the top … */
+Treat the checksum as an integrity signal, not an authorization mechanism.
+Clients may store the checksum alongside the downloaded receipt to detect local
+corruption, but must still rely on the API's authorization boundaries for
+access control.
