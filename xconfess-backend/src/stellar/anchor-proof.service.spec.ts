@@ -204,4 +204,62 @@ describe('AnchorProofService', () => {
       reason: 'unfinalized_root',
     });
   });
+
+  describe('verifyReceipt', () => {
+    let receipt: Record<string, unknown>;
+
+    beforeEach(async () => {
+      repository.find.mockResolvedValue([
+        {
+          network: 'testnet',
+          contractId: 'C_ANCHOR',
+          commitment,
+          root,
+          leafIndex: '0',
+          siblings: [sibling],
+        } as StellarAnchorProof,
+      ]);
+      const created = await service.createReceipt(commitment);
+      if (!created.verified) {
+        throw new Error('Expected fixture receipt to be created');
+      }
+      receipt = created.receipt;
+      contractService.verifyAnchorRoot.mockClear();
+    });
+
+    it('verifies a valid receipt against the configured network and ledger', async () => {
+      await expect(service.verifyReceipt(receipt)).resolves.toMatchObject({
+        verified: true,
+        receipt: { schemaVersion: '1', network: 'testnet', ledgerSequence: 81 },
+      });
+    });
+
+    it('returns stable failures for malformed hashes and unsupported schemas', async () => {
+      await expect(
+        service.verifyReceipt({ ...receipt, root: 'not-a-hash' }),
+      ).resolves.toEqual({ verified: false, reason: 'malformed_hash' });
+      await expect(
+        service.verifyReceipt({ ...receipt, schemaVersion: '2' }),
+      ).resolves.toEqual({
+        verified: false,
+        reason: 'unsupported_schema_version',
+      });
+      expect(contractService.verifyAnchorRoot).not.toHaveBeenCalled();
+    });
+
+    it('rejects receipts from a different network without querying the contract', async () => {
+      await expect(
+        service.verifyReceipt({ ...receipt, network: 'mainnet' }),
+      ).resolves.toEqual({ verified: false, reason: 'network_mismatch' });
+      expect(contractService.verifyAnchorRoot).not.toHaveBeenCalled();
+    });
+
+    it('rejects a receipt whose ledger differs from the recorded root ledger', async () => {
+      contractService.verifyAnchorRoot.mockResolvedValue(82);
+      await expect(service.verifyReceipt(receipt)).resolves.toEqual({
+        verified: false,
+        reason: 'ledger_mismatch',
+      });
+    });
+  });
 });

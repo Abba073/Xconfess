@@ -35,17 +35,23 @@ commit `deployments/mainnet.json` and mention the alias in the release notes.
 
 `contract-release-manifest-<network>-<revision>.json` binds each release's
 WASM SHA-256, ABI SHA-256 and version, full source revision, and network alias,
-network id, environment, and Stellar passphrase. The manifest is signed with
-Ed25519 over canonical JSON. The signature key id is checked against the
-independently configured trusted public key; the public key in a manifest is
-never trusted by itself.
+network id, environment, and Stellar passphrase. New manifests use schema
+version 2: they include an operator approval record signed with a separate
+Ed25519 key as well as the release signature. The approval includes the
+approver ID and public-key fingerprint, UTC approval time, source revision,
+network metadata, and the SHA-256 digests of each contract's WASM and ABI.
+Both signatures cover canonical JSON (object keys sorted recursively, UTF-8
+encoded, no added whitespace) with that record's `signature` field excluded.
+Trusted public keys are configured independently; public keys in a manifest
+are never trusted by themselves.
 
 The deploy command creates and verifies this manifest after artifact checks
-and before invoking Stellar. A missing signing key, missing trusted key,
-signature failure, source/network mismatch, ABI-version mismatch, unsafe or
-missing artifact path, or artifact digest mismatch aborts deployment. The
-manifest is immutable for a given network and source revision; rerunning the
-same operation reuses an existing manifest only after verifying it again.
+and before invoking Stellar. A missing release or approval key, incomplete or
+untrusted approval, signature failure, source/network mismatch, ABI-version
+mismatch, unsafe or missing artifact path, or artifact digest mismatch aborts
+deployment. Schema-version-1 signed manifests remain readable. The manifest
+is immutable for a given network and source revision; rerunning the same
+operation reuses an existing manifest only after verifying it again.
 After a successful deployment, `<network>.json` records the release-manifest
 path, digest, and source revision so deployment metadata remains linked to the
 signed candidate.
@@ -53,10 +59,13 @@ signed candidate.
 Configure `XCONFESS_RELEASE_SIGNING_KEY` (Ed25519 private-key PEM) only in the
 release operator's secret store, and configure its matching
 `XCONFESS_RELEASE_TRUSTED_PUBLIC_KEY` (public-key PEM) in the verifier
-environment. Never commit either key. Rotate by distributing the new trusted
-public key to all verifiers before signing with the corresponding private
-key. Standard `testnet`, `futurenet`, `mainnet`, `public`, and `pubnet` aliases
-have network metadata defaults. Custom aliases additionally require
+environment. Also configure `XCONFESS_DEPLOYMENT_APPROVAL_KEY` (the separate
+operator Ed25519 private-key PEM), `XCONFESS_DEPLOYMENT_APPROVER_PUBLIC_KEY`
+(its trusted public-key PEM), and `XCONFESS_DEPLOYMENT_APPROVER_ID` (a
+reviewable operator identifier). Never commit private keys. Rotate each
+trusted public key before signing with its replacement. Standard `testnet`,
+`futurenet`, `mainnet`, `public`, and `pubnet` aliases have network metadata
+defaults. Custom aliases additionally require
 `XCONFESS_NETWORK_ID`, `XCONFESS_RELEASE_ENVIRONMENT`, and
 `XCONFESS_NETWORK_PASSPHRASE`.
 
@@ -71,6 +80,19 @@ node scripts/contract-release-manifest.js verify \
 Verification checks the trusted signature and re-hashes the local WASM and
 ABI artifacts. Consumers at the release boundary must reject failed
 verification; they must not fall back to unsigned contract IDs.
+
+### Testnet receipt interoperability
+
+The manually dispatched
+[`Testnet Anchor Receipt Interoperability`](../.github/workflows/testnet-anchor-receipt.yml)
+workflow is read-only and accepts only `https://soroban-testnet.stellar.org`.
+It verifies the schema, network, contract, Merkle proof, receipt digest, and
+transaction ledger from
+[`testnet-anchor-receipt.json`](./fixtures/testnet-anchor-receipt.json).
+The fixture starts disabled until a successful maintained testnet transaction
+and its matching receipt have been recorded there; an unconfigured fixture is
+reported as skipped rather than treated as success. Network failures also
+skip safely. Never populate the fixture with a mainnet transaction.
 
 ### Committed metadata gate
 

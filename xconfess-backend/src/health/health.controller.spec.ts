@@ -7,6 +7,7 @@ import { SchemaReadinessHealthIndicator } from './schema-readiness.health';
 import { QueueHealthIndicator } from './queue.health';
 import { PostgresHealthIndicator } from './postgres.health';
 import { ReplicaLagHealthIndicator } from './replica-lag.health';
+import { ContractReadHealthIndicator } from './contract-read.health';
 
 const UP = (key: string, extra?: Record<string, unknown>) => ({
   [key]: { status: 'up', ...extra },
@@ -47,6 +48,11 @@ describe('HealthController', () => {
   const replicaLagIndicator = {
     isHealthy: jest.fn().mockResolvedValue(UP('replica_lag', { lagBytes: 0, lagRating: 'ok', replicaReachable: true })),
   };
+  const contractReadIndicator = {
+    isHealthy: jest.fn().mockResolvedValue({
+      contract_read: { status: 'up', mode: 'read_only' },
+    }),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -60,6 +66,9 @@ describe('HealthController', () => {
     );
     schemaIndicator.isHealthy.mockResolvedValue(UP('schema'));
     queueIndicator.isHealthy.mockResolvedValue(UP('queues'));
+    contractReadIndicator.isHealthy.mockResolvedValue({
+      contract_read: { status: 'up', mode: 'read_only' },
+    });
     emailIndicator.isHealthy.mockResolvedValue(
       UP('email', { host: 'smtp.example.com', port: 587, latencyMs: 10 }),
     );
@@ -83,6 +92,7 @@ describe('HealthController', () => {
         { provide: EmailHealthIndicator, useValue: emailIndicator },
         { provide: ConfigService, useValue: configService },
         { provide: ReplicaLagHealthIndicator, useValue: replicaLagIndicator },
+        { provide: ContractReadHealthIndicator, useValue: contractReadIndicator },
       ],
     }).compile();
 
@@ -142,6 +152,29 @@ describe('HealthController', () => {
       );
     });
 
+    it('reports optional Stellar read degradation without failing core readiness', async () => {
+      contractReadIndicator.isHealthy.mockResolvedValue({
+        contract_read: {
+          status: 'degraded',
+          mode: 'read_only',
+          reason: 'rpc_unavailable',
+        },
+      });
+
+      const result = await controller.readiness();
+
+      expect(result.status).toBe('ok');
+      expect(result.contractRead).toEqual({
+        status: 'degraded',
+        mode: 'read_only',
+        reason: 'rpc_unavailable',
+      });
+      expect(result.subsystems).toContainEqual({
+        name: 'contract_read',
+        status: 'degraded',
+      });
+    });
+
     it('marks disabled subsystems in the summary', async () => {
       redisIndicator.isHealthy.mockResolvedValue({
         redis: { status: 'up', mode: 'disabled', reason: 'test', severity: 'info' },
@@ -188,7 +221,10 @@ describe('HealthController', () => {
 
     it('includes subsystems summary in check response', async () => {
       const result = await controller.check();
-      expect(result.subsystems).toHaveLength(5);
+      expect(result.subsystems).toContainEqual({
+        name: 'contract_read',
+        status: 'up',
+      });
     });
   });
 
@@ -201,6 +237,26 @@ describe('HealthController', () => {
       expect(result.checks.redis.status).toBe('up');
       expect(result.checks.queues.status).toBe('up');
       expect(result.checks.schema.status).toBe('up');
+    });
+
+    it('surfaces optional Stellar read degradation without marking core checks down', async () => {
+      contractReadIndicator.isHealthy.mockResolvedValue({
+        contract_read: {
+          status: 'degraded',
+          mode: 'read_only',
+          reason: 'rpc_unavailable',
+        },
+      });
+
+      const result = await controller.status();
+
+      expect(result.state).toBe('degraded');
+      expect(result.checks.database.status).toBe('up');
+      expect(result.checks.contractRead).toEqual({
+        status: 'degraded',
+        mode: 'read_only',
+        reason: 'rpc_unavailable',
+      });
     });
 
     it('returns state "down" when database is down', async () => {
