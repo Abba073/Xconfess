@@ -195,13 +195,14 @@ function createReport({ network, abiManifest, wasmManifest, migrationManifest, d
         network,
         sourceRevision: commit,
         trustedPublicKey: process.env.XCONFESS_RELEASE_TRUSTED_PUBLIC_KEY,
+        trustedApprovalPublicKey: process.env.XCONFESS_DEPLOYMENT_APPROVER_PUBLIC_KEY,
         networkOverrides: {
           id: process.env.XCONFESS_NETWORK_ID,
           environment: process.env.XCONFESS_RELEASE_ENVIRONMENT,
           passphrase: process.env.XCONFESS_NETWORK_PASSPHRASE,
         },
       });
-      check('signed release manifest', 'passed', 'signature, network, source revision, ABI versions, and artifact digests verified');
+      check('signed release manifest', 'passed', 'release and operator signatures, network, source revision, ABI versions, and artifact digests verified');
     } catch (error) {
       check('signed release manifest', 'blocked', error.message);
     }

@@ -147,12 +147,25 @@ function keyId(publicKey) {
   return `sha256:${sha256(key.export({ type: 'spki', format: 'der' }))}`;
 }
 
+function getArtifactDigests(contracts) {
+  return Object.fromEntries(Object.entries(contracts).map(([name, contract]) => [
+    name,
+    {
+      abi_sha256: contract.abi.sha256,
+      wasm_sha256: contract.wasm.sha256,
+    },
+  ]));
+}
+
 function createManifest({
   root = ROOT,
   network,
   sourceRevision,
   privateKey,
   trustedPublicKey,
+  approvalPrivateKey,
+  trustedApprovalPublicKey,
+  approverId,
   now = new Date(),
   networkOverrides = {},
 }) {
@@ -162,6 +175,15 @@ function createManifest({
   if (typeof trustedPublicKey !== 'string' || !trustedPublicKey.trim()) {
     throw new Error('XCONFESS_RELEASE_TRUSTED_PUBLIC_KEY is required to sign and verify a release manifest.');
   }
+  if (typeof approvalPrivateKey !== 'string' || !approvalPrivateKey.trim()) {
+    throw new Error('XCONFESS_DEPLOYMENT_APPROVAL_KEY is required to create an approved release manifest.');
+  }
+  if (typeof trustedApprovalPublicKey !== 'string' || !trustedApprovalPublicKey.trim()) {
+    throw new Error('XCONFESS_DEPLOYMENT_APPROVER_PUBLIC_KEY is required to create and verify an approved release manifest.');
+  }
+  if (typeof approverId !== 'string' || !approverId.trim()) {
+    throw new Error('XCONFESS_DEPLOYMENT_APPROVER_ID is required to identify the approving operator.');
+  }
   if (!REVISION_PATTERN.test(sourceRevision || '')) throw new Error('Source revision must be a full 40- or 64-character Git commit.');
   const networkMetadata = resolveNetwork(network, networkOverrides);
   const publicKey = crypto.createPublicKey(privateKey);
@@ -169,13 +191,37 @@ function createManifest({
   if (signerKeyId !== keyId(trustedPublicKey)) {
     throw new Error('Signing key does not match the configured trusted release public key.');
   }
-  const payload = {
+  const approvalPublicKey = crypto.createPublicKey(approvalPrivateKey);
+  const approverKeyId = keyId(approvalPublicKey);
+  if (approverKeyId !== keyId(trustedApprovalPublicKey)) {
+    throw new Error('Approval signing key does not match the configured trusted approver public key.');
+  }
+  const contracts = collectContractEvidence(root);
+  const approvalPayload = {
     schema_version: 1,
+    algorithm: 'Ed25519',
+    approver: { id: approverId.trim(), key_id: approverKeyId },
+    approved_at_utc: now.toISOString(),
+    source_revision: sourceRevision,
+    network: networkMetadata,
+    artifact_digests: getArtifactDigests(contracts),
+  };
+  const approval = {
+    ...approvalPayload,
+    signature: crypto.sign(
+      null,
+      Buffer.from(canonicalJson(approvalPayload)),
+      approvalPrivateKey,
+    ).toString('base64'),
+  };
+  const payload = {
+    schema_version: 2,
     generated_at_utc: now.toISOString(),
     source_revision: sourceRevision,
     network: networkMetadata,
-    contracts: collectContractEvidence(root),
+    contracts,
     signer: { algorithm: 'Ed25519', key_id: signerKeyId },
+    approvals: [approval],
   };
   const signature = crypto.sign(null, Buffer.from(canonicalJson(payload)), privateKey).toString('base64');
   return { ...payload, signature };
@@ -187,6 +233,7 @@ function verifyManifest({
   network,
   sourceRevision,
   trustedPublicKey,
+  trustedApprovalPublicKey,
   networkOverrides = {},
 }) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
@@ -197,7 +244,7 @@ function verifyManifest({
   }
   const { signature, ...payload } = manifest;
   const trustedKeyId = keyId(trustedPublicKey);
-  if (manifest.schema_version !== 1 || manifest.signer?.algorithm !== 'Ed25519'
+  if (![1, 2].includes(manifest.schema_version) || manifest.signer?.algorithm !== 'Ed25519'
     || manifest.signer?.key_id !== trustedKeyId
     || typeof signature !== 'string'
     || !/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) {
@@ -234,7 +281,57 @@ function verifyManifest({
   if (canonicalJson(manifest.contracts) !== canonicalJson(actualContracts)) {
     throw new Error('Release manifest contract artifacts or ABI versions do not match the current release inputs.');
   }
-  return { keyId: trustedKeyId, sourceRevision: manifest.source_revision, network: manifest.network };
+  let approvers = [];
+  if (manifest.schema_version === 2) {
+    if (!Array.isArray(manifest.approvals) || manifest.approvals.length === 0) {
+      throw new Error('Release manifest is missing required operator approval records.');
+    }
+    if (typeof trustedApprovalPublicKey !== 'string' || !trustedApprovalPublicKey.trim()) {
+      throw new Error('XCONFESS_DEPLOYMENT_APPROVER_PUBLIC_KEY is required to verify operator approvals.');
+    }
+    const trustedApproverKeyId = keyId(trustedApprovalPublicKey);
+    const expectedDigests = getArtifactDigests(actualContracts);
+    for (const approval of manifest.approvals) {
+      const { signature: approvalSignature, ...approvalPayload } = approval ?? {};
+      if (
+        approvalPayload.schema_version !== 1 ||
+        approvalPayload.algorithm !== 'Ed25519' ||
+        typeof approvalPayload.approver?.id !== 'string' ||
+        !approvalPayload.approver.id.trim() ||
+        approvalPayload.approver.key_id !== trustedApproverKeyId ||
+        typeof approvalPayload.approved_at_utc !== 'string' ||
+        !Number.isFinite(Date.parse(approvalPayload.approved_at_utc || '')) ||
+        approvalPayload.source_revision !== manifest.source_revision ||
+        canonicalJson(approvalPayload.network) !== canonicalJson(manifest.network) ||
+        canonicalJson(approvalPayload.artifact_digests) !== canonicalJson(expectedDigests) ||
+        typeof approvalSignature !== 'string' ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(approvalSignature)
+      ) {
+        throw new Error('Release manifest contains incomplete or untrusted operator approval metadata.');
+      }
+      let validApproval = false;
+      try {
+        validApproval = crypto.verify(
+          null,
+          Buffer.from(canonicalJson(approvalPayload)),
+          trustedApprovalPublicKey,
+          Buffer.from(approvalSignature, 'base64'),
+        );
+      } catch {
+        validApproval = false;
+      }
+      if (!validApproval) {
+        throw new Error('Operator approval signature verification failed.');
+      }
+      approvers.push(approvalPayload.approver.id);
+    }
+  }
+  return {
+    keyId: trustedKeyId,
+    sourceRevision: manifest.source_revision,
+    network: manifest.network,
+    approvers,
+  };
 }
 
 function parseArgs(argv) {
@@ -299,17 +396,24 @@ function main(argv = process.argv.slice(2)) {
       sourceRevision: revision,
       privateKey: process.env.XCONFESS_RELEASE_SIGNING_KEY,
       trustedPublicKey,
+      approvalPrivateKey: process.env.XCONFESS_DEPLOYMENT_APPROVAL_KEY,
+      trustedApprovalPublicKey: process.env.XCONFESS_DEPLOYMENT_APPROVER_PUBLIC_KEY,
+      approverId: process.env.XCONFESS_DEPLOYMENT_APPROVER_ID,
       networkOverrides,
     });
     verifyManifest({
       root: ROOT, manifest, network: options.network, sourceRevision: revision,
-      trustedPublicKey, networkOverrides,
+      trustedPublicKey,
+      trustedApprovalPublicKey: process.env.XCONFESS_DEPLOYMENT_APPROVER_PUBLIC_KEY,
+      networkOverrides,
     });
     if (fs.existsSync(manifestPath)) {
       const existing = readJson(ROOT, path.relative(ROOT, manifestPath));
       verifyManifest({
         root: ROOT, manifest: existing, network: options.network, sourceRevision: revision,
-        trustedPublicKey, networkOverrides,
+        trustedPublicKey,
+        trustedApprovalPublicKey: process.env.XCONFESS_DEPLOYMENT_APPROVER_PUBLIC_KEY,
+        networkOverrides,
       });
       console.log(`Verified existing contract release manifest: ${path.relative(ROOT, manifestPath)}`);
       return 0;
@@ -326,6 +430,7 @@ function main(argv = process.argv.slice(2)) {
     network: options.network,
     sourceRevision: revision,
     trustedPublicKey,
+    trustedApprovalPublicKey: process.env.XCONFESS_DEPLOYMENT_APPROVER_PUBLIC_KEY,
     networkOverrides,
   });
   console.log(`Verified ${result.network.id} contract release manifest for ${result.sourceRevision}.`);

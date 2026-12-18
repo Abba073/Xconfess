@@ -181,6 +181,20 @@ export class StellarController {
     return this.anchorProofService.createReceipt(commitment);
   }
 
+  @Post('anchor/receipts/verify')
+  @RequestCost(COST.CHAIN)
+  @ApiOperation({
+    summary: 'Verify a versioned anchor receipt',
+    description:
+      'Checks the receipt schema and hashes, configured network and contract, ' +
+      'Merkle proof, recorded root, and ledger sequence. Responses contain ' +
+      'stable rejection reasons and never echo untrusted receipt fields.',
+  })
+  @ApiResponse({ status: 200, description: 'Receipt verification result' })
+  verifyAnchorReceipt(@Body() receipt: unknown) {
+    return this.anchorProofService.verifyReceipt(receipt);
+  }
+
   @Get('balance/:address')
   @ApiOperation({ summary: 'Get account balance' })
   @ApiResponse({ status: 200, description: 'Account balance' })

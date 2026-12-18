@@ -7,6 +7,7 @@ import { SchemaReadinessHealthIndicator } from './schema-readiness.health';
 import { QueueHealthIndicator } from './queue.health';
 import { PostgresHealthIndicator } from './postgres.health';
 import { ReplicaLagHealthIndicator } from './replica-lag.health';
+import { ContractReadHealthIndicator } from './contract-read.health';
 import { DatabaseModule } from '../database/database.module';
 
 // Inlined to keep the health module self-contained and avoid importing from
@@ -31,6 +32,7 @@ const MONITORED_QUEUES = [
     SchemaReadinessHealthIndicator,
     QueueHealthIndicator,
     ReplicaLagHealthIndicator, // Issue #107: observable read replica lag
+    ContractReadHealthIndicator,
   ],
   exports: [CircuitBreakerService],
 })

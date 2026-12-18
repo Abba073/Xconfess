@@ -20,6 +20,11 @@ jobs:
           node-version: 20
       - name: Test changed-area selector
         run: node --test scripts/__tests__/changed-area-selector.test.js
+      - name: Test contract release approvals and testnet receipt verifier
+        run: >-
+          node --test
+          scripts/__tests__/contract-release-manifest.test.js
+          scripts/__tests__/verify-testnet-anchor-receipt.test.js
       - name: Select changed test areas
         id: select
         run: |

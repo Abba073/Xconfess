@@ -52,6 +52,14 @@ ledger sequence, but never includes confession text or account identity.
 Unrecorded, mismatched, or unfinalized roots return `verified: false` with a
 stable reason; RPC outages remain retryable service errors.
 
+### Verify an anchor receipt
+`POST /stellar/anchor/receipts/verify`
+
+Accepts a version 1 receipt returned by the endpoint above and checks its
+hashes, configured network and contract, Merkle path, on-chain root, and
+recorded ledger. Rejections use stable reasons such as `malformed_hash`,
+`unsupported_schema_version`, `network_mismatch`, and `ledger_mismatch`.
+
 ### Check Account Existence
 `GET /stellar/account-exists/:address`
 

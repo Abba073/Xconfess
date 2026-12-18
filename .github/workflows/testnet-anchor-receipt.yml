@@ -1,0 +1,37 @@
+name: Testnet Anchor Receipt Interoperability
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_testnet_check:
+        description: "Confirm this workflow is read-only and restricted to Stellar testnet"
+        required: true
+        type: boolean
+        default: false
+      transaction_hash:
+        description: "Optional maintained testnet fixture transaction hash override"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-testnet-receipt:
+    if: inputs.enable_testnet_check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify read-only testnet anchor receipt
+        env:
+          STELLAR_TESTNET_RPC_URL: ${{ vars.STELLAR_TESTNET_RPC_URL || 'https://soroban-testnet.stellar.org' }}
+          TRANSACTION_HASH: ${{ inputs.transaction_hash }}
+        run: |
+          if [ -n "$TRANSACTION_HASH" ]; then
+            node scripts/verify-testnet-anchor-receipt.js --transaction-hash "$TRANSACTION_HASH"
+          else
+            node scripts/verify-testnet-anchor-receipt.js
+          fi

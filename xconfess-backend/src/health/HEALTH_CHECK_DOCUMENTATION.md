@@ -79,7 +79,7 @@ Runs four health indicators in sequence via NestJS Terminus:
  3. **`queues`** — custom `QueueHealthIndicator.isHealthy()` (BullMQ workers). Returns `mode: 'disabled'` when `ENABLE_BACKGROUND_JOBS !== 'true'` — see Queue health troubleshooting below.
  4. **`schema`** — custom `SchemaReadinessHealthIndicator.isHealthy()` — validates the `anonymous_confessions` table has all required columns and indexes via `MigrationVerificationService.checkConfessionSchema()`
 
- All four must pass for the endpoint to return `200 OK` (the queues check "passes" either by having healthy workers or by being explicitly disabled). A single non-disabled failure causes the whole probe to return `503 Service Unavailable` with per-check detail in the body.
+ All core dependency checks must pass for the endpoint to return `200 OK` (the queues check "passes" either by having healthy workers or by being explicitly disabled). Stellar read-only contract health is reported separately as `contractRead` and in `subsystems`; an RPC outage degrades that optional capability without making the API or database unavailable.
 
 **Response — all healthy**
 
