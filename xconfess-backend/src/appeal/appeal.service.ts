@@ -3,6 +3,7 @@ import {
   ConflictException,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -22,6 +23,16 @@ export class AppealService {
   ) {}
 
   async submitAppeal(userId: string, dto: CreateAppealDto): Promise<UserAppealView> {
+    if (dto.targetType === 'account' && dto.targetId !== userId) {
+      throw new ForbiddenException('You can only appeal restrictions on your own account.');
+    }
+    if (
+      dto.targetType === 'account' &&
+      (dto.reason.trim().length < 20 || dto.reason.trim().length > 2000)
+    ) {
+      throw new BadRequestException('Appeal explanation must be between 20 and 2000 characters.');
+    }
+
     if (dto.evidenceUrls && dto.evidenceUrls.length > this.MAX_EVIDENCE_ITEMS) {
       throw new BadRequestException(`Maximum ${this.MAX_EVIDENCE_ITEMS} evidence items allowed per appeal`);
     }
@@ -44,7 +55,7 @@ export class AppealService {
       targetType: dto.targetType,
       targetId: dto.targetId,
       userId,
-      reason: dto.reason,
+      reason: dto.targetType === 'account' ? dto.reason.trim() : dto.reason,
       evidenceUrls: dto.evidenceUrls || [],
       status: AppealStatus.SUBMITTED,
       slaDeadline,

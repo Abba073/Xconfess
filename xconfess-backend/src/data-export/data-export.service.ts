@@ -1080,7 +1080,7 @@ export class DataExportService {
         moderationStatus: confession.moderationStatus,
         created_at: confession.created_at,
         metadata: {
-          moderationScore: confession.moderationScore,
+          moderationScore: Number(confession.moderationScore),
           moderationFlags: confession.moderationFlags,
         },
       };
@@ -1185,7 +1185,7 @@ export class DataExportService {
   private redactTipForExport(tip: any, user: any): any {
     return {
       id: tip.id,
-      amount: tip.amount,
+      amount: Number(tip.amount),
       verificationStatus: tip.verificationStatus,
       confessionId: tip.confessionId,
       createdAt: tip.createdAt,
@@ -1216,7 +1216,7 @@ export class DataExportService {
     return {
       id: log.id,
       confessionId: log.confessionId,
-      moderationScore: log.moderationScore,
+      moderationScore: Number(log.moderationScore),
       moderationFlags: log.moderationFlags,
       moderationStatus: log.moderationStatus,
       createdAt: log.createdAt,
@@ -1246,6 +1246,7 @@ export class DataExportService {
             { name: 'userId', type: 'string', nullable: false, description: 'The account identifier for this export.' },
             { name: 'exportedAt', type: 'string', nullable: false, description: 'UTC timestamp at which the snapshot was compiled.' },
             { name: 'userStatus', type: 'string', nullable: false, description: 'Current account status at export time.' },
+            { name: 'exportManifest', type: 'object', nullable: false, description: 'Versioned field dictionary included with the snapshot.' },
             { name: 'confessions', type: 'array', nullable: false, description: 'Confessions linked to the authenticated account.' },
             { name: 'comments', type: 'array', nullable: false, description: 'Comments linked to the authenticated account.' },
             { name: 'messages', type: 'array', nullable: false, description: 'Messages linked to the authenticated account.' },
@@ -1253,17 +1254,92 @@ export class DataExportService {
             { name: 'reports', type: 'array', nullable: false, description: 'Reports submitted or linked to the account.' },
             { name: 'moderationLogs', type: 'array', nullable: false, description: 'Moderation records where the account is the subject.' },
             { name: 'reactions', type: 'array', nullable: false, description: 'User reactions included in the export.' },
+            { name: '_redactionPolicy', type: 'object', nullable: false, description: 'Explains which sensitive content categories were masked.' },
+            { name: '_redactionPolicy.description', type: 'string', nullable: false, description: 'Plain-language summary of the applied content policy.' },
+            { name: '_redactionPolicy.deletedContentMasked', type: 'boolean', nullable: false, description: 'Reports whether deleted content is masked.' },
+            { name: '_redactionPolicy.moderatedContentMasked', type: 'boolean', nullable: false, description: 'Reports whether moderated content is masked.' },
+            { name: '_redactionPolicy.deactivatedUserContentMasked', type: 'boolean', nullable: false, description: 'Reports whether content was masked because the account is deactivated.' },
+            { name: 'confessions[].id', type: 'string', nullable: false, description: 'Confession identifier retained to make redacted records distinguishable.' },
+            { name: 'confessions[].message', type: 'string', nullable: false, description: 'Confession text, or a fixed redaction notice when policy requires masking.' },
+            { name: 'confessions[].gender', type: 'string', nullable: true, description: 'Optional author-selected gender; omitted from redacted records.' },
+            { name: 'confessions[].created_at', type: 'string', nullable: false, description: 'Creation time retained for the owner’s timeline.' },
+            { name: 'confessions[].view_count', type: 'number', nullable: true, description: 'View total for visible content; omitted from redacted records.' },
+            { name: 'confessions[].isAnchored', type: 'boolean', nullable: true, description: 'Whether visible content has a public chain anchor.' },
+            { name: 'confessions[].stellarTxHash', type: 'string', nullable: true, description: 'Public transaction reference; omitted from redacted records.' },
+            { name: 'confessions[]._redacted', type: 'boolean', nullable: false, description: 'Indicates whether confession content was masked.' },
+            { name: 'confessions[]._reason', type: 'string', nullable: true, description: 'Coarse redaction category; does not include internal detection signals.' },
+            { name: 'confessions[].deletedAt', type: 'string', nullable: true, description: 'Deletion time included only for deleted records.' },
+            { name: 'confessions[].moderationStatus', type: 'string', nullable: true, description: 'Public moderation state included only when content was removed.' },
+            { name: 'confessions[].metadata', type: 'object', nullable: true, description: 'Limited non-content context for a redacted record.' },
+            { name: 'confessions[].metadata.wasAnchored', type: 'boolean', nullable: true, description: 'Anchor state included for deleted content without disclosing its text.' },
+            { name: 'confessions[].metadata.hadReactions', type: 'boolean', nullable: true, description: 'Coarse reaction-presence indicator for deleted content.' },
+            { name: 'confessions[].metadata.moderationScore', type: 'number', nullable: true, description: 'Stored moderation score included only for moderation-redacted content.' },
+            { name: 'confessions[].metadata.moderationFlags', type: 'array', nullable: true, description: 'Stored moderation categories included only for moderation-redacted content.' },
+            { name: 'confessions[].metadata.originalLength', type: 'number', nullable: true, description: 'Original character count for deactivated-user content; no text is revealed.' },
+            { name: 'comments[].id', type: 'number', nullable: false, description: 'Comment identifier retained for the owner’s records.' },
+            { name: 'comments[].content', type: 'string', nullable: false, description: 'Comment text, or a fixed redaction notice.' },
+            { name: 'comments[].createdAt', type: 'string', nullable: true, description: 'Comment creation time.' },
+            { name: 'comments[].confessionId', type: 'string', nullable: true, description: 'Related confession identifier; does not disclose its author.' },
+            { name: 'comments[].parentId', type: 'number', nullable: true, description: 'Parent comment identifier when present.' },
+            { name: 'comments[]._redacted', type: 'boolean', nullable: true, description: 'Indicates whether comment text was masked.' },
+            { name: 'comments[]._reason', type: 'string', nullable: true, description: 'Coarse comment redaction category.' },
+            { name: 'messages[].id', type: 'number', nullable: false, description: 'Message identifier retained for the owner’s records.' },
+            { name: 'messages[].content', type: 'string', nullable: false, description: 'Message text, or a fixed deactivation redaction notice.' },
+            { name: 'messages[].replyContent', type: 'string', nullable: true, description: 'Reply text, or null/redaction notice when unavailable or masked.' },
+            { name: 'messages[].createdAt', type: 'string', nullable: true, description: 'Message creation time.' },
+            { name: 'messages[].repliedAt', type: 'string', nullable: true, description: 'Reply time when a reply exists.' },
+            { name: 'messages[].confessionId', type: 'string', nullable: true, description: 'Related confession identifier.' },
+            { name: 'messages[]._redacted', type: 'boolean', nullable: false, description: 'Indicates whether message content was masked.' },
+            { name: 'messages[]._reason', type: 'string', nullable: true, description: 'Coarse message redaction category.' },
+            { name: 'tips[].id', type: 'string', nullable: false, description: 'Tip identifier.' },
+            { name: 'tips[].amount', type: 'number', nullable: false, description: 'Recorded tip amount.' },
+            { name: 'tips[].verificationStatus', type: 'string', nullable: true, description: 'Tip verification state.' },
+            { name: 'tips[].confessionId', type: 'string', nullable: true, description: 'Related confession identifier.' },
+            { name: 'tips[].createdAt', type: 'string', nullable: true, description: 'Tip creation time.' },
+            { name: 'tips[].senderAddress', type: 'string', nullable: false, description: 'Always redacted to protect counterpart wallet identity.' },
+            { name: 'tips[]._redacted', type: 'boolean', nullable: false, description: 'Indicates counterpart information was masked.' },
+            { name: 'tips[]._reason', type: 'string', nullable: false, description: 'Fixed explanation for counterpart privacy masking.' },
+            { name: 'reports[].id', type: 'string', nullable: false, description: 'Report identifier.' },
+            { name: 'reports[].confessionId', type: 'string', nullable: true, description: 'Related confession identifier.' },
+            { name: 'reports[].type', type: 'string', nullable: true, description: 'Report category.' },
+            { name: 'reports[].reason', type: 'string', nullable: true, description: 'User-provided report reason.' },
+            { name: 'reports[].status', type: 'string', nullable: true, description: 'Report workflow status.' },
+            { name: 'reports[].createdAt', type: 'string', nullable: true, description: 'Report creation time.' },
+            { name: 'reports[].resolvedAt', type: 'string', nullable: true, description: 'Resolution time when resolved.' },
+            { name: 'reports[].resolutionNotes', type: 'string', nullable: true, description: 'Resolution explanation included in the record.' },
+            { name: 'reports[].resolver', type: 'string', nullable: false, description: 'Always redacted to protect staff identity.' },
+            { name: 'reports[].resolvedBy', type: 'null', nullable: true, description: 'Always null; internal staff identifiers are not exported.' },
+            { name: 'reports[]._redacted', type: 'boolean', nullable: false, description: 'Indicates counterpart/staff information was masked.' },
+            { name: 'reports[]._reason', type: 'string', nullable: false, description: 'Fixed explanation for counterpart privacy masking.' },
+            { name: 'moderationLogs[].id', type: 'string', nullable: false, description: 'Moderation log identifier.' },
+            { name: 'moderationLogs[].confessionId', type: 'string', nullable: true, description: 'Related confession identifier.' },
+            { name: 'moderationLogs[].moderationScore', type: 'number', nullable: true, description: 'Stored moderation score for the account’s record.' },
+            { name: 'moderationLogs[].moderationFlags', type: 'array', nullable: true, description: 'Stored moderation categories; no model prompt or raw signal is included.' },
+            { name: 'moderationLogs[].moderationStatus', type: 'string', nullable: true, description: 'Moderation outcome.' },
+            { name: 'moderationLogs[].createdAt', type: 'string', nullable: true, description: 'Moderation record creation time.' },
+            { name: 'moderationLogs[].reviewedAt', type: 'string', nullable: true, description: 'Review time when reviewed.' },
+            { name: 'moderationLogs[].reviewNotes', type: 'string', nullable: true, description: 'Recorded review notes.' },
+            { name: 'moderationLogs[].reviewedBy', type: 'string', nullable: false, description: 'Always redacted to protect reviewer identity.' },
+            { name: 'moderationLogs[]._redacted', type: 'boolean', nullable: false, description: 'Indicates reviewer information was masked.' },
+            { name: 'moderationLogs[]._reason', type: 'string', nullable: false, description: 'Fixed explanation for counterpart privacy masking.' },
           ],
         },
         {
           name: 'confessions.csv',
           source: 'user-owned confession records',
           fields: [
-            { name: 'id', type: 'string', nullable: false, description: 'Confession identifier.' },
-            { name: 'title', type: 'string', nullable: true, description: 'Confession title when available.' },
-            { name: 'body', type: 'string', nullable: true, description: 'Redacted or original confession body permitted by export policy.' },
-            { name: 'category', type: 'string', nullable: true, description: 'User-selected confession category.' },
-            { name: 'createdAt', type: 'string', nullable: false, description: 'Confession creation timestamp.' },
+            { name: 'id', type: 'string', nullable: false, description: 'Confession identifier retained for matching the user’s own records.' },
+            { name: 'message', type: 'string', nullable: false, description: 'Visible text or a fixed redaction notice; deleted or moderated text is not exported.' },
+            { name: 'gender', type: 'string', nullable: true, description: 'Optional author-selected gender; omitted from redacted rows.' },
+            { name: 'created_at', type: 'string', nullable: false, description: 'Creation timestamp retained for the owner’s timeline.' },
+            { name: 'view_count', type: 'number', nullable: true, description: 'View total for visible rows only.' },
+            { name: 'isAnchored', type: 'boolean', nullable: true, description: 'Whether visible content has a public chain anchor.' },
+            { name: 'stellarTxHash', type: 'string', nullable: true, description: 'Public transaction reference for visible rows only.' },
+            { name: '_redacted', type: 'boolean', nullable: true, description: 'Indicates whether the row’s confession body was masked.' },
+            { name: '_reason', type: 'string', nullable: true, description: 'Coarse redaction category, when applicable.' },
+            { name: 'deletedAt', type: 'string', nullable: true, description: 'Deletion time included for deleted rows.' },
+            { name: 'moderationStatus', type: 'string', nullable: true, description: 'Moderation state included for moderation-redacted rows.' },
+            { name: 'metadata', type: 'object', nullable: true, description: 'Limited non-content context for a redacted row.' },
           ],
         },
       ],
@@ -1272,8 +1348,17 @@ export class DataExportService {
 
   convertToCsv(data: any[]): string {
     if (!data || data.length === 0) return '';
-    const headers = Object.keys(data[0]).join(',');
-    const rows = data.map((obj) => Object.values(obj).join(',')).join('\n');
-    return `${headers}\n${rows}`;
+    const headers = Array.from(new Set(data.flatMap((obj) => Object.keys(obj))));
+    const escapeCell = (value: unknown) => {
+      if (value === null || value === undefined) return '';
+      const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+      return /[",\r\n]/.test(text)
+        ? `"${text.replace(/"/g, '""')}"`
+        : text;
+    };
+    const rows = data
+      .map((obj) => headers.map((header) => escapeCell(obj[header])).join(','))
+      .join('\n');
+    return `${headers.join(',')}\n${rows}`;
   }
 }

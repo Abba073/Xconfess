@@ -18,6 +18,9 @@ It does not include credentials, tokens, staff-only moderation annotations,
 internal secret names, or deleted content. The field descriptions are additive
 metadata and do not change the existing ZIP or JSON download contract.
 
+See the [Data Export Data Dictionary](./data-export-data-dictionary.md) for
+synthetic field examples, collection details, and privacy rationale.
+
 ## Export Statuses
 
 | Status | Meaning |

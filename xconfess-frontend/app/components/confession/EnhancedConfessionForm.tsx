@@ -30,6 +30,7 @@ import { cn } from "@/app/lib/utils/cn";
 import apiClient from "@/app/lib/api/client";
 import { useGlobalToast } from "@/app/components/common/Toast";
 import { clearPendingConfession } from "@/app/lib/utils/pendingConfession";
+import { useMaintenanceMode } from "@/app/components/common/MaintenanceModeProvider";
 
 interface EnhancedConfessionFormProps {
   onSubmit?: (data: ConfessionFormData & { stellarTxHash?: string }) => void;
@@ -119,6 +120,7 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { anchor, connect, isConnected, publicKey } = useStellarWallet();
   const toast = useGlobalToast();
+  const maintenance = useMaintenanceMode();
 
   const currentValidationErrors = validateConfessionForm({
     title,
@@ -188,6 +190,10 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (maintenance.enabled) {
+      setSubmitError("Publishing is paused during maintenance. Your draft is still available.");
+      return;
+    }
     if (isSubmittingRef.current) return;
     setSubmitError(null);
     setCanRetrySubmission(false);
@@ -607,7 +613,7 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || hasValidationErrors}
+              disabled={isSubmitting || hasValidationErrors || maintenance.enabled}
               aria-busy={isSubmitting}
               aria-label={isSubmitting ? "Publishing confession..." : "Publish confession"}
               className="min-h-[48px] w-full sm:w-auto min-w-[160px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
