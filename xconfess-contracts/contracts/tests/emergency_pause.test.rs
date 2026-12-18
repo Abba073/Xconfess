@@ -42,8 +42,11 @@ fn anchor_pause_blocks_anchor_confession_and_admin_can_unpause() {
 
     let hash = BytesN::from_array(&env, &[0x11; 32]);
     assert!(
-        client.try_anchor_confession(&hash, &1_000u64).is_err(),
-        "anchor: anchor_confession must fail while paused"
+        matches!(
+            client.try_anchor_confession(&hash, &1_000u64),
+            Err(Ok(confession_anchor::Error::ContractPaused))
+        ),
+        "anchor: anchor_confession must return ContractPaused while paused"
     );
 
     // Read-only calls remain available while paused.

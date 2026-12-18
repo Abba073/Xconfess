@@ -33,6 +33,10 @@ import {
   TransactionOperationClass,
   TransactionPhase,
 } from './transaction-latency.service';
+import {
+  createContractPausedApiError,
+  isContractPausedError,
+} from './utils/stellar-pause-errors';
 
 /**
  * Envelope binding a simulation result to the exact network, contract and
@@ -484,6 +488,7 @@ export class TransactionBuilderService {
   private isDefinitiveFailure(error: unknown): boolean {
     const message = error instanceof Error ? error.message : String(error);
     return (
+      isContractPausedError(error) ||
       message.includes('non-retryable') ||
       message.includes('tx_bad_auth') ||
       message.includes('tx_bad_seq') ||
@@ -563,6 +568,12 @@ export class TransactionBuilderService {
         return result;
       } catch (error: unknown) {
         lastError = error;
+        if (isContractPausedError(error)) {
+          // A contract pause is a definitive simulation/execution failure.
+          // Retrying the same signed transaction cannot succeed and risks
+          // duplicate submissions if the provider's response is ambiguous.
+          throw createContractPausedApiError();
+        }
         const message = error instanceof Error ? error.message : String(error);
         const withResponse = error as {
           response?: { data?: { extras?: { result_codes?: unknown } } };

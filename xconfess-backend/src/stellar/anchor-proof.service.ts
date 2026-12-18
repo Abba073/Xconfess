@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { StellarConfigService } from './stellar-config.service';
@@ -6,6 +7,29 @@ import { ContractService } from './contract.service';
 import { VerifyAnchorProofDto } from './dto/verify-anchor-proof.dto';
 import { StellarAnchorProof } from './entities/stellar-anchor-proof.entity';
 import { verifyAnchorInclusionProof } from './anchor-inclusion-proof';
+
+export interface AnchorReceipt {
+  schemaVersion: '1';
+  network: string;
+  contractId: string;
+  commitment: string;
+  root: string;
+  leafIndex: number;
+  siblings: string[];
+  ledgerSequence: number;
+  receiptHash: string;
+}
+
+export type AnchorReceiptResult =
+  | { verified: true; receipt: AnchorReceipt }
+  | {
+      verified: false;
+      reason:
+        | 'proof_not_found'
+        | 'proof_mismatch'
+        | 'root_not_recorded'
+        | 'unfinalized_root';
+    };
 
 @Injectable()
 export class AnchorProofService {
@@ -95,6 +119,51 @@ export class AnchorProofService {
         };
       }),
     );
+  }
+
+  async createReceipt(commitment: string): Promise<AnchorReceiptResult> {
+    const proofs = await this.getVerifiedProofs(commitment);
+    if (proofs.length === 0) {
+      return { verified: false, reason: 'proof_not_found' };
+    }
+
+    const verifiedProof = proofs.find((proof) => proof.verified);
+    if (!verifiedProof) {
+      return {
+        verified: false,
+        reason: proofs.some((proof) => proof.reason === 'root_not_recorded')
+          ? 'root_not_recorded'
+          : 'proof_mismatch',
+      };
+    }
+
+    const ledgerSequence = verifiedProof.rootRecordedAtLedger;
+    if (
+      ledgerSequence === null ||
+      !Number.isSafeInteger(ledgerSequence) ||
+      ledgerSequence <= 0
+    ) {
+      return { verified: false, reason: 'unfinalized_root' };
+    }
+
+    const receiptPayload = {
+      schemaVersion: '1' as const,
+      network: verifiedProof.network,
+      contractId: verifiedProof.contractId,
+      commitment: verifiedProof.commitment,
+      root: verifiedProof.root,
+      leafIndex: verifiedProof.leafIndex,
+      siblings: verifiedProof.siblings,
+      ledgerSequence,
+    };
+    const receiptHash = createHash('sha256')
+      .update(JSON.stringify(receiptPayload))
+      .digest('hex');
+
+    return {
+      verified: true,
+      receipt: { ...receiptPayload, receiptHash },
+    };
   }
 
   private getIdentity() {

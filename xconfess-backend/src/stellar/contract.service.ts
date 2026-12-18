@@ -20,6 +20,11 @@ import {
   TransactionPhase,
 } from './transaction-latency-budget.service';
 import { StellarRpcEndpointPoolService } from './stellar-rpc-endpoint-pool.service';
+import {
+  createContractPausedApiError,
+  isContractPausedApiError,
+  isContractPausedError,
+} from './utils/stellar-pause-errors';
 
 /**
  * A single step in a multi-contract workflow.
@@ -230,6 +235,13 @@ export class ContractService {
         durationMs: Date.now() - startedAt,
         success: false,
       });
+      if (isContractPausedApiError(error)) {
+        throw error;
+      }
+      if (isContractPausedError(error)) {
+        this.logger.warn('Contract invocation rejected while paused');
+        throw createContractPausedApiError();
+      }
       // Redacted defensively: this can be the signing path's error, which is
       // derived from the server secret key and must never log it verbatim.
       const message = redactSecretStrings(
@@ -294,6 +306,9 @@ export class ContractService {
         ? null
         : Number(timestamp);
     } catch (error: unknown) {
+      if (isContractPausedError(error)) {
+        throw createContractPausedApiError();
+      }
       this.latencyBudget.recordLatency({
         network,
         operationClass,
@@ -358,6 +373,9 @@ export class ContractService {
     );
     if (!StellarSDK.SorobanRpc.Api.isSimulationSuccess(response)) {
       const error = (response as { error?: string }).error;
+      if (isContractPausedError(response) || isContractPausedError(error)) {
+        throw createContractPausedApiError();
+      }
       throw new Error(
         error || `Soroban read simulation failed for ${functionName}`,
       );

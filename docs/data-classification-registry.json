@@ -1,6 +1,138 @@
 {
   "version": 1,
   "entities": {
+    "xconfess-backend/src/confession/entities/confession.entity.ts": {
+      "owner": "confession",
+      "fields": {
+        "encryptedContent": "sensitive",
+        "wrappedDek": "credential",
+        "keyVersion": "operational",
+        "migrationStatus": "operational",
+        "legacyCiphertext": "sensitive"
+      },
+      "encryption": {
+        "fields": [
+          "encryptedContent",
+          "wrappedDek",
+          "keyVersion",
+          "migrationStatus",
+          "legacyCiphertext"
+        ],
+        "keyVersionField": "keyVersion",
+        "keyVersionMode": "column",
+        "keyVersionPolicy": "docs/adr/004-confession-encryption.md#key-version-policy",
+        "migrationCoverage": {
+          "encryptedContent": {
+            "path": "xconfess-backend/src/migrations/20260725000001-backfill-default-key-version.ts",
+            "mode": "key-version-backfill"
+          },
+          "wrappedDek": {
+            "path": "xconfess-backend/src/migrations/20260725000001-backfill-default-key-version.ts",
+            "mode": "key-version-backfill"
+          },
+          "keyVersion": {
+            "path": "xconfess-backend/src/migrations/20260725000001-backfill-default-key-version.ts",
+            "mode": "key-version-backfill"
+          },
+          "migrationStatus": {
+            "path": "xconfess-backend/src/migrations/20260725000001-backfill-default-key-version.ts",
+            "mode": "key-version-backfill"
+          },
+          "legacyCiphertext": {
+            "path": "xconfess-backend/src/migrations/20260725000001-backfill-default-key-version.ts",
+            "mode": "key-version-backfill"
+          }
+        }
+      }
+    },
+    "xconfess-backend/src/user/entities/user.entity.ts": {
+      "owner": "user",
+      "fields": {
+        "emailEncrypted": "sensitive",
+        "emailIv": "sensitive",
+        "emailTag": "sensitive",
+        "totpSecretEncrypted": "credential",
+        "totpSecretIv": "credential",
+        "totpSecretTag": "credential",
+        "recoveryCodesEncrypted": "credential",
+        "recoveryCodesIv": "credential",
+        "recoveryCodesTag": "credential"
+      },
+      "encryption": {
+        "fields": [
+          "emailEncrypted",
+          "emailIv",
+          "emailTag",
+          "totpSecretEncrypted",
+          "totpSecretIv",
+          "totpSecretTag",
+          "recoveryCodesEncrypted",
+          "recoveryCodesIv",
+          "recoveryCodesTag"
+        ],
+        "keyVersionMode": "external",
+        "keyVersionPolicy": "docs/adr/004-confession-encryption.md#external-key-version-policy",
+        "migrationCoverage": {
+          "emailEncrypted": { "mode": "baseline" },
+          "emailIv": { "mode": "baseline" },
+          "emailTag": { "mode": "baseline" },
+          "totpSecretEncrypted": {
+            "path": "xconfess-backend/migrations/20260627-add-totp-to-user.ts",
+            "mode": "migration"
+          },
+          "totpSecretIv": {
+            "path": "xconfess-backend/migrations/20260627-add-totp-to-user.ts",
+            "mode": "migration"
+          },
+          "totpSecretTag": {
+            "path": "xconfess-backend/migrations/20260627-add-totp-to-user.ts",
+            "mode": "migration"
+          },
+          "recoveryCodesEncrypted": {
+            "path": "xconfess-backend/migrations/20260627-add-totp-to-user.ts",
+            "mode": "migration"
+          },
+          "recoveryCodesIv": {
+            "path": "xconfess-backend/migrations/20260627-add-totp-to-user.ts",
+            "mode": "migration"
+          },
+          "recoveryCodesTag": {
+            "path": "xconfess-backend/migrations/20260627-add-totp-to-user.ts",
+            "mode": "migration"
+          }
+        }
+      }
+    },
+    "xconfess-backend/src/user/entities/anonymous-user.entity.ts": {
+      "owner": "user",
+      "fields": {
+        "encryptedKeyBackup": "sensitive"
+      },
+      "encryption": {
+        "fields": ["encryptedKeyBackup"],
+        "keyVersionMode": "external",
+        "keyVersionPolicy": "docs/message-e2e-encryption.md#key-version-policy",
+        "migrationCoverage": {
+          "encryptedKeyBackup": { "mode": "baseline" }
+        }
+      }
+    },
+    "xconfess-backend/src/messages/entities/message.entity.ts": {
+      "owner": "messages",
+      "fields": {
+        "content": "sensitive",
+        "replyContent": "sensitive"
+      },
+      "encryption": {
+        "fields": ["content", "replyContent"],
+        "keyVersionMode": "external",
+        "keyVersionPolicy": "docs/message-e2e-encryption.md#key-version-policy",
+        "migrationCoverage": {
+          "content": { "mode": "baseline" },
+          "replyContent": { "mode": "baseline" }
+        }
+      }
+    },
     "xconfess-backend/src/audit-log/audit-log.entity.ts": {
       "owner": "audit-log",
       "fields": {}
@@ -11,6 +143,24 @@
     }
   },
   "migrations": {
+    "xconfess-backend/migrations/20260627-add-totp-to-user.ts": {
+      "owner": "user",
+      "classification": "credential",
+      "fields": {
+        "totp_enabled": "operational",
+        "totp_secret_encrypted": "credential",
+        "totp_secret_iv": "credential",
+        "totp_secret_tag": "credential",
+        "recovery_codes_encrypted": "credential",
+        "recovery_codes_iv": "credential",
+        "recovery_codes_tag": "credential"
+      }
+    },
+    "xconfess-backend/src/migrations/20260725000001-backfill-default-key-version.ts": {
+      "owner": "confession",
+      "classification": "operational",
+      "fields": {}
+    },
     "xconfess-backend/src/migrations/20261119000001-add-admin-support-access-audit-action.ts": {
       "owner": "audit-log",
       "classification": "operational",
