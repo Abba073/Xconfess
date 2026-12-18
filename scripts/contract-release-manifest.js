@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { validateEvidenceManifest } = require('./contract-release-evidence');
 
 const ROOT = path.resolve(__dirname, '..');
 const ABI_MANIFEST = 'deployments/contract-abi-manifest.json';
@@ -345,5 +346,6 @@ module.exports = {
   canonicalJson,
   createManifest,
   resolveNetwork,
+  validateEvidenceManifest,
   verifyManifest,
 };

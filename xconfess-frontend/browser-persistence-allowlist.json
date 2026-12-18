@@ -1,0 +1,116 @@
+{
+  "approved": [
+    {
+      "path": "app/(dashboard)/admin/layout.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/(dashboard)/analytics/page.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/(dashboard)/settings/data-export/DataExportRequest.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/(dashboard)/settings/privacy/page.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/components/common/ScrollRestorationLink.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/components/confession/ContentWarning.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/components/onboarding/FeatureTooltip.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/api/comments.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/api/reactions.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/api/reports.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/auth/accountSession.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/crypto/messageKeyStore.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/hooks/useBlockMute.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/hooks/useDrafts.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/hooks/useNotifications.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/hooks/useScrollRestoration.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/hooks/useSearchHistory.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/i18n/context.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/providers/AuthProvider.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/providers/ThemeProvider.tsx",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/store/activity.store.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/utils/anonymousPrompts.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/utils/pendingConfession.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/utils/privacySettings.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "app/lib/utils/syncQueue.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "lib/hooks/useTipStateMachine.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "lib/hooks/useWallet.ts",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    },
+    {
+      "path": "public/sw.js",
+      "reason": "Reviewed allowlisted browser persistence use; no private API response or credential may be stored."
+    }
+  ]
+}

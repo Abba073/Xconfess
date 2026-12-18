@@ -86,6 +86,14 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: Run test endpoint preflight
+        run: npm run test:preflight
+      - name: Validate browser persistence policy
+        run: npm run browser:persistence:check
+      - name: Validate migration compatibility metadata
+        run: npm run check:migration-compatibility
+      - name: Validate contract release evidence
+        run: npm run contract-release:evidence
       - run: npm run frontend:test
 
   # ── Startup budget (issue #462) ──────────────────────────────────────────

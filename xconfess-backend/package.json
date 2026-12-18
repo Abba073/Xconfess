@@ -19,7 +19,7 @@
     "migration:show": "typeorm-ts-node-commonjs -d data-source.ts migration:show",
     "migration:drift-check": "node -r ts-node/register -r tsconfig-paths/register scripts/migration-drift-check.ts",
     "migration:rehearsal": "node -r ts-node/register -r tsconfig-paths/register scripts/migration-rehearsal.ts",
-    "test": "jest --config jest.config.js --runInBand",
+    "test": "node ../scripts/test-production-url-preflight.js && jest --config jest.config.js --runInBand",
     "test:watch": "jest --watch",
     "test:cov": "jest --config ./jest.admin.config.js --coverage",
     "test:cov:all": "jest --coverage",

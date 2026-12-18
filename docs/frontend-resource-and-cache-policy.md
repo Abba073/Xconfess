@@ -1,5 +1,14 @@
 # Frontend resource and cache policy
 
+## Browser persistence policy
+
+Browser persistence APIs require a reviewed entry in
+`xconfess-frontend/browser-persistence-allowlist.json`. Entries must state why
+the persistence is safe and must not contain private API responses or
+credentials. The service worker caches only explicitly public API paths;
+authenticated or private API responses are always served from the network and
+must not be stored.
+
 ## Resource states
 
 Frontend resource detail views classify deleted (410), expired (419), private
