@@ -24,7 +24,7 @@ export class Appeal {
   id: string;
 
   @Column({ name: 'target_type', type: 'varchar', length: 50 })
-  targetType: 'confession' | 'comment' | 'report';
+  targetType: 'confession' | 'comment' | 'report' | 'account';
 
   @Column({ name: 'target_id', type: 'varchar', length: 128 })
   targetId: string;

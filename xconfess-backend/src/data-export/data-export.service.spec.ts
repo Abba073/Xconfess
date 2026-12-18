@@ -1162,4 +1162,42 @@ describe('DataExportService', () => {
 
     jest.useRealTimers();
   });
+
+  describe('export manifest and CSV dictionary', () => {
+    it('uses the union of redaction fields and escapes synthetic CSV values', () => {
+      const csv = service.convertToCsv([
+        { id: 'c-123', message: 'A, "quoted" example', _redacted: false },
+        { id: 'c-456', message: '[REDACTED]', _reason: 'deleted' },
+      ]);
+
+      expect(csv).toBe(
+        'id,message,_redacted,_reason\n' +
+          'c-123,"A, ""quoted"" example",false,\n' +
+          'c-456,[REDACTED],,deleted',
+      );
+    });
+
+    it('describes the fields emitted by the archive payload', () => {
+      const manifest = service.buildExportManifest();
+      const completeData = manifest.files.find(
+        (file) => file.name === 'complete_data.json',
+      );
+      const confessionCsv = manifest.files.find(
+        (file) => file.name === 'confessions.csv',
+      );
+
+      expect(completeData?.fields.map((field) => field.name)).toContain(
+        'confessions[].metadata.originalLength',
+      );
+      expect(completeData?.fields.map((field) => field.name)).toContain(
+        '_redactionPolicy.deactivatedUserContentMasked',
+      );
+      expect(confessionCsv?.fields.map((field) => field.name)).toEqual(
+        expect.arrayContaining(['message', '_redacted', '_reason', 'metadata']),
+      );
+      expect(confessionCsv?.fields.map((field) => field.name)).not.toContain(
+        'body',
+      );
+    });
+  });
 });

@@ -168,6 +168,7 @@ describe('ConfessionService', () => {
       '1',
       expect.objectContaining({ isDeleted: true, deletedAt: expect.any(Date) }),
     );
+    expect(cacheServiceMock.delPattern).toHaveBeenCalledWith('confessions:');
   });
 
   it('remove() throws if not found', async () => {
@@ -257,6 +258,28 @@ describe('ConfessionService', () => {
       await expect(
         service.restore('deleted-id', { id: 99, role: 'USER' }),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('restore() reindexes the record and invalidates cached feeds', async () => {
+      repo.findOne.mockResolvedValue({
+        id: 'deleted-id',
+        isDeleted: true,
+      } as any);
+
+      await expect(
+        service.restore('deleted-id', { id: 99, role: 'admin' }),
+      ).resolves.toEqual({ message: 'Confession restored', id: 'deleted-id' });
+
+      expect(transactionUpdateMock).toHaveBeenCalledWith(
+        AnonymousConfession,
+        'deleted-id',
+        expect.objectContaining({
+          isDeleted: false,
+          deletedAt: null,
+          deletedBy: null,
+        }),
+      );
+      expect(cacheServiceMock.delPattern).toHaveBeenCalledWith('confessions:');
     });
 
     it('getDeletedConfessions() rejects non-admin actors and redacts payloads', async () => {

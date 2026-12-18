@@ -657,6 +657,7 @@ export class ConfessionService {
         );
       }
     });
+    await this.invalidateConfessionCache();
 
     return { message: 'Confession soft-deleted', id };
   }
@@ -739,11 +740,23 @@ export class ConfessionService {
     });
     if (!existing)
       throw new NotFoundException(`Soft-deleted confession ${id} not found`);
-    await this.confessionRepo.update(id, {
-      isDeleted: false,
-      deletedAt: null,
-      deletedBy: null,
+    await this.confessionRepo.manager.transaction(async (manager) => {
+      await manager.update(AnonymousConfession, id, {
+        isDeleted: false,
+        deletedAt: null,
+        deletedBy: null,
+      });
+      if (this.searchOutboxService) {
+        await this.searchOutboxService.enqueueIndexChange(
+          manager,
+          'CONFESSION',
+          id,
+          SearchOutboxAction.INDEX_UPSERT,
+          { confessionId: id, restoredAt: new Date() },
+        );
+      }
     });
+    await this.invalidateConfessionCache();
     return { message: 'Confession restored', id };
   }
 
