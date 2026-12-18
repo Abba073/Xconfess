@@ -281,4 +281,36 @@ describe('NotificationService', () => {
       });
     });
   });
+
+  describe('shouldDeliverEmail', () => {
+    const preference = {
+      userId: '1',
+      enableEmailNotifications: true,
+      emailAddress: 'person@example.test',
+      emailNewMessage: true,
+      emailMessageBatch: true,
+    };
+
+    it('rechecks the latest category channel preference', async () => {
+      preferenceRepoMock.findOne.mockResolvedValue(preference);
+      userRepoMock.findOne.mockResolvedValue({
+        notificationPreferences: {
+          messages: { email: false },
+        },
+      });
+
+      await expect(
+        service.shouldDeliverEmail('1', NotificationType.NEW_MESSAGE),
+      ).resolves.toBe(false);
+    });
+
+    it('propagates preference lookup errors so queued delivery can retry', async () => {
+      preferenceRepoMock.findOne.mockResolvedValue(preference);
+      userRepoMock.findOne.mockRejectedValue(new Error('database unavailable'));
+
+      await expect(
+        service.shouldDeliverEmail('1', NotificationType.NEW_MESSAGE),
+      ).rejects.toThrow('database unavailable');
+    });
+  });
 });

@@ -18,12 +18,7 @@ import {
   NotificationDeliveryOutcome,
   NotificationDeliveryState,
 } from '../delivery-state';
-
-interface ChannelPreferences {
-  inApp?: boolean;
-  email?: boolean;
-  push?: boolean;
-}
+import { getNotificationChannelPreferences } from '../notification-channel-preferences';
 
 @Injectable()
 export class NotificationService {
@@ -206,35 +201,31 @@ export class NotificationService {
    * Pulls fresh preferences from DB to avoid stale cached decisions.
    */
   async shouldDeliverEmail(userId: string, type: string): Promise<boolean> {
-    try {
-      const preference = await this.getUserPreference(userId);
-      if (!preference.enableEmailNotifications || !preference.emailAddress) {
-        return false;
-      }
-
-      if (
-        type === NotificationType.NEW_MESSAGE &&
-        !preference.emailNewMessage
-      ) {
-        return false;
-      }
-      if (
-        type === NotificationType.MESSAGE_BATCH &&
-        !preference.emailMessageBatch
-      ) {
-        return false;
-      }
-
-      const channelPrefs = await this.getUserChannelPreferences(
-        userId,
-        type as NotificationType,
-      );
-      if (channelPrefs && !channelPrefs.email) return false;
-
-      return true;
-    } catch {
+    const preference = await this.getUserPreference(userId);
+    if (!preference.enableEmailNotifications || !preference.emailAddress) {
       return false;
     }
+
+    if (
+      type === NotificationType.NEW_MESSAGE &&
+      !preference.emailNewMessage
+    ) {
+      return false;
+    }
+    if (
+      type === NotificationType.MESSAGE_BATCH &&
+      !preference.emailMessageBatch
+    ) {
+      return false;
+    }
+
+    const channelPrefs = await this.getUserChannelPreferences(
+      userId,
+      type as NotificationType,
+    );
+    if (channelPrefs && !channelPrefs.email) return false;
+
+    return true;
   }
 
   async createNotification(
@@ -543,45 +534,16 @@ export class NotificationService {
     });
   }
 
-  private getCategoryKey(type: NotificationType): string | null {
-    switch (type) {
-      case NotificationType.NEW_MESSAGE:
-      case NotificationType.MESSAGE_BATCH:
-        return 'messages';
-      case NotificationType.MENTION:
-        return 'mentions';
-      case NotificationType.COMMENT_REPLY:
-        return 'comments';
-      case NotificationType.SYSTEM:
-        return 'system';
-      default:
-        return null;
-    }
-  }
-
   private async getUserChannelPreferences(
     userId: string,
     type: NotificationType,
   ): Promise<{ inApp: boolean; email: boolean; push: boolean } | null> {
-    try {
-      const user = await this.userRepository.findOne({ where: { id: Number(userId) } });
-      if (!user) return null;
+    const user = await this.userRepository.findOne({
+      where: { id: Number(userId) },
+    });
+    if (!user) return null;
 
-      const prefs = user.notificationPreferences || {};
-      const categoryKey = this.getCategoryKey(type);
-      if (!categoryKey) return null;
-
-      const channels: ChannelPreferences = prefs[categoryKey];
-      if (!channels) return null;
-
-      return {
-        inApp: channels.inApp !== false,
-        email: channels.email !== false,
-        push: channels.push !== false,
-      };
-    } catch {
-      return null;
-    }
+    return getNotificationChannelPreferences(user.notificationPreferences, type);
   }
 
   private shouldSendNotification(

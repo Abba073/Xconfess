@@ -6,6 +6,7 @@ import { EmailNotificationService } from './email-notification.service';
 import { NotificationPreference } from '../entities/notification-preference.entity';
 import { NotificationType } from '../entities/notification.entity';
 import { NotificationJobData } from '../notification.queue';
+import { User } from '../../user/entities/user.entity';
 
 jest.mock('nodemailer');
 
@@ -13,6 +14,7 @@ describe('EmailNotificationService', () => {
   let service: EmailNotificationService;
   let configService: ConfigService;
   let mockPreferenceRepository: any;
+  let mockUserRepository: { findOne: jest.Mock };
   let mockTransporter: any;
 
   beforeEach(async () => {
@@ -24,6 +26,9 @@ describe('EmailNotificationService', () => {
 
     mockPreferenceRepository = {
       findOne: jest.fn(),
+    };
+    mockUserRepository = {
+      findOne: jest.fn().mockResolvedValue(null),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -49,6 +54,10 @@ describe('EmailNotificationService', () => {
         {
           provide: getRepositoryToken(NotificationPreference),
           useValue: mockPreferenceRepository,
+        },
+        {
+          provide: getRepositoryToken(User),
+          useValue: mockUserRepository,
         },
       ],
     }).compile();
@@ -133,6 +142,31 @@ describe('EmailNotificationService', () => {
         type: NotificationType.MESSAGE_BATCH,
       });
 
+      expect(mockTransporter.sendMail).not.toHaveBeenCalled();
+    });
+
+    it('rechecks the current category channel preference before delivery', async () => {
+      mockPreferenceRepository.findOne.mockResolvedValue(basePreference);
+      mockUserRepository.findOne.mockResolvedValue({
+        notificationPreferences: {
+          messages: { email: false },
+        },
+      });
+
+      await service.sendEmail(jobData);
+
+      expect(mockTransporter.sendMail).not.toHaveBeenCalled();
+    });
+
+    it('propagates current preference lookup failures so the job can retry', async () => {
+      mockPreferenceRepository.findOne.mockResolvedValue(basePreference);
+      mockUserRepository.findOne.mockRejectedValue(
+        new Error('preference store unavailable'),
+      );
+
+      await expect(service.sendEmail(jobData)).rejects.toThrow(
+        'preference store unavailable',
+      );
       expect(mockTransporter.sendMail).not.toHaveBeenCalled();
     });
 

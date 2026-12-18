@@ -36,6 +36,24 @@ The default rule is:
 - Missing or forged linked identity: return `404` so the response does not confirm whether the identity exists.
 - Admin exception: admin-only moderation/report/audit endpoints may cross ownership boundaries when protected by `JwtAuthGuard` and `AdminGuard`.
 
+### Identity Lifecycle Threats and Controls
+
+| Threat | Trust boundary and control | Regression evidence |
+| --- | --- | --- |
+| Session fixation or step-up token substitution | API bearer tokens are verified as signed, unexpired JWTs; `JwtStrategy` rejects tokens carrying the step-up purpose before resolving the user. | `src/auth/step-up.service.spec.ts`; `src/auth/auth.service.spec.ts` |
+| Reset-token replay | Reset tokens are generated from 32 random bytes, only their SHA-256 digest is persisted, tokens expire after 15 minutes, and consumption is an atomic one-time update. | `src/auth/auth.integration.spec.ts`; `src/auth/password-reset.service.spec.ts` |
+| Anonymous identity takeover | The account ID used to create identity links comes from the authenticated session; linked identities are rejected for other or anonymous callers with a non-enumerating `404`. | `src/user/anonymous-user.spec.ts`; `src/common/security/anonymous-identity-ownership.spec.ts` |
+| Cross-environment wallet correlation | Wallet addresses are fingerprinted with HMAC keyed by an environment-specific `APP_SECRET`. Fingerprinting fails closed if the secret is unavailable; an unkeyed address hash is never persisted. | `src/user/anonymous-user.spec.ts` |
+| Recovery-code replay | Recovery codes are stored encrypted and consumed once; step-up verification is bound to the authenticated user. | `src/user/user.service.spec.ts`; `src/auth/step-up.service.spec.ts` |
+
+The browser/client, backend API, database, and email provider are separate trust
+boundaries. Anonymous IDs and wallet-derived fingerprints are pseudonymous,
+not anonymous from a correlation perspective; they must not be written to
+request logs or exposed in public profiles. `APP_SECRET` is required for
+wallet-derived identity linkage and must not be reused between environments.
+Local setups without it must omit that linkage rather than fall back to a
+globally comparable digest.
+
 ## Endpoint Ownership Matrix
 
 | Surface | Endpoint | IDs accepted | Ownership rule | Failure |
