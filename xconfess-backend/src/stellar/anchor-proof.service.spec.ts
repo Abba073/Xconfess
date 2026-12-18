@@ -115,4 +115,93 @@ describe('AnchorProofService', () => {
     ).rejects.toThrow('RPC unavailable');
     expect(repository.upsert).not.toHaveBeenCalled();
   });
+
+  it('creates a versioned receipt only for a root recorded on-chain', async () => {
+    repository.find.mockResolvedValue([
+      {
+        network: 'testnet',
+        contractId: 'C_ANCHOR',
+        commitment,
+        root,
+        leafIndex: '0',
+        siblings: [sibling],
+      } as StellarAnchorProof,
+    ]);
+
+    const result = await service.createReceipt(commitment);
+
+    expect(result).toMatchObject({
+      verified: true,
+      receipt: {
+        schemaVersion: '1',
+        network: 'testnet',
+        contractId: 'C_ANCHOR',
+        commitment,
+        root,
+        leafIndex: 0,
+        siblings: [sibling],
+        ledgerSequence: 81,
+        receiptHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('confession text');
+    expect(JSON.stringify(result)).not.toContain('userId');
+  });
+
+  it('rejects mismatched proof paths and roots without issuing a receipt', async () => {
+    repository.find.mockResolvedValue([
+      {
+        network: 'testnet',
+        contractId: 'C_ANCHOR',
+        commitment,
+        root,
+        leafIndex: '0',
+        siblings: ['33'.repeat(32)],
+      } as StellarAnchorProof,
+    ]);
+
+    await expect(service.createReceipt(commitment)).resolves.toEqual({
+      verified: false,
+      reason: 'proof_mismatch',
+    });
+    expect(contractService.verifyAnchorRoot).not.toHaveBeenCalled();
+  });
+
+  it('rejects roots that are not recorded in finalized contract state', async () => {
+    repository.find.mockResolvedValue([
+      {
+        network: 'testnet',
+        contractId: 'C_ANCHOR',
+        commitment,
+        root,
+        leafIndex: '0',
+        siblings: [sibling],
+      } as StellarAnchorProof,
+    ]);
+    contractService.verifyAnchorRoot.mockResolvedValue(null);
+
+    await expect(service.createReceipt(commitment)).resolves.toEqual({
+      verified: false,
+      reason: 'root_not_recorded',
+    });
+  });
+
+  it('rejects a root without a positive finalized ledger sequence', async () => {
+    repository.find.mockResolvedValue([
+      {
+        network: 'testnet',
+        contractId: 'C_ANCHOR',
+        commitment,
+        root,
+        leafIndex: '0',
+        siblings: [sibling],
+      } as StellarAnchorProof,
+    ]);
+    contractService.verifyAnchorRoot.mockResolvedValue(0);
+
+    await expect(service.createReceipt(commitment)).resolves.toEqual({
+      verified: false,
+      reason: 'unfinalized_root',
+    });
+  });
 });

@@ -159,6 +159,15 @@ Restore on a new device:
   **Start fresh** after recovery is unavailable. The client never silently
   rotates a key merely because IndexedDB is empty.
 
+#### Key-version policy
+
+`messageKeyVersion` tracks the anonymous identity's current client key; message
+rows do not persist a recipient-key version. Encrypted message content and
+passphrase-wrapped key backups are client-managed ciphertext, and the backend
+does not decrypt or inspect their values. Replacing a key remains an explicit
+fresh-start operation; a future non-destructive rotation must add versioned
+key history and migration coverage before old keys can be retired.
+
 ### Rotation follow-up
 
 Automatic or routine rotation is not implemented. A future rotation design

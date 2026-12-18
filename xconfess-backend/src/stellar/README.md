@@ -42,6 +42,16 @@ With `STELLAR_FEATURES_ENABLED=false` (default for local dev), the API can boot 
 }
 ```
 
+### Create an anchor receipt
+`GET /stellar/anchor/receipts/:commitment`
+
+Returns a versioned receipt only when the stored Merkle path matches the
+commitment and the root is recorded by the configured anchor contract. The
+receipt includes the network, contract ID, root, proof path, and recorded
+ledger sequence, but never includes confession text or account identity.
+Unrecorded, mismatched, or unfinalized roots return `verified: false` with a
+stable reason; RPC outages remain retryable service errors.
+
 ### Check Account Existence
 `GET /stellar/account-exists/:address`
 
@@ -83,6 +93,10 @@ See `.env.example` for all required variables.
 - Testnet and mainnet configs must be set correctly
 - Contract parameter encoding must match Soroban contract ABI
 - Network errors are common; always handle exceptions
+- A paused contract returns HTTP 503 with the stable
+  `code: "CONTRACT_PAUSED"` and a user-safe message. Treat HTTP 503 as
+  retryable and retry later rather than immediately resubmitting. The backend
+  does not resubmit a pause failure automatically.
 
 ## TODO
 - Optimize contract parameter encoding for complex types

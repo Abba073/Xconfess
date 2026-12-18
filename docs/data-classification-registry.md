@@ -28,6 +28,19 @@ to its lifecycle rules in `docs/data-lifecycle-map.md`.
 Every sensitive record class must have an owner and a terminal-state rule in the
 lifecycle map. Gaps are filed as issues rather than guessed.
 
+## Encrypted TypeORM fields
+
+The machine-readable registry in `data-classification-registry.json` also tracks
+encrypted entity fields, their classification, key-version policy, and migration
+coverage. The CI gate reads TypeORM decorator/source metadata only; it never
+reads entity values or database contents.
+
+Each encrypted entity entry names its encrypted fields and either a persisted
+key-version column or an external key-version policy. Coverage modes distinguish
+new schema migrations, existing migrations, key-version backfills, and legacy
+`baseline` columns. A baseline is valid only when that same encrypted column is
+present in the base revision; it cannot cover a newly added or changed field.
+
 ## Validation
 
 ```bash

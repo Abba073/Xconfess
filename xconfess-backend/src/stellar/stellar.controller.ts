@@ -161,6 +161,26 @@ export class StellarController {
     return this.anchorProofService.getVerifiedProofs(commitment);
   }
 
+  @Get('anchor/receipts/:commitment')
+  @ApiOperation({
+    summary: 'Create a privacy-safe receipt for a verified anchor',
+    description:
+      'Returns a versioned receipt containing the commitment, inclusion proof, ' +
+      'network, contract, and recorded ledger sequence. It never includes ' +
+      'confession text or account identity.',
+  })
+  @ApiResponse({ status: 200, description: 'Verified anchor receipt or rejection reason' })
+  @ApiResponse({ status: 400, description: 'Invalid commitment format' })
+  @ApiResponse({ status: 503, description: 'Stellar RPC unavailable; retry later' })
+  createAnchorReceipt(@Param('commitment') commitment: string) {
+    if (!/^[0-9a-fA-F]{64}$/.test(commitment)) {
+      throw new BadRequestException(
+        'Invalid commitment format. Expected 32-byte hex.',
+      );
+    }
+    return this.anchorProofService.createReceipt(commitment);
+  }
+
   @Get('balance/:address')
   @ApiOperation({ summary: 'Get account balance' })
   @ApiResponse({ status: 200, description: 'Account balance' })

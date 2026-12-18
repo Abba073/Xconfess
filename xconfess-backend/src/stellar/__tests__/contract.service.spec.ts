@@ -253,6 +253,53 @@ describe('ContractService', () => {
   // ── Negative Paths & Error Handling ────────────────────────────────────────
 
   describe('Negative Paths & Error Handling', () => {
+    it('maps a paused Soroban read simulation to a stable retryable API error', async () => {
+      const stellarConfig = module.get(StellarConfigService);
+      jest
+        .spyOn(stellarConfig, 'getContractId')
+        .mockReturnValue(VALID_CONTRACT_ID);
+      jest
+        .spyOn(stellarConfig, 'getSignerPublicKey')
+        .mockReturnValue(VALID_SOURCE_ACCOUNT);
+      jest
+        .spyOn(txBuilderService, 'buildTransaction')
+        .mockResolvedValue({} as any);
+
+      const rpcEndpointPool = (service as any).rpcEndpointPool;
+      jest.spyOn(rpcEndpointPool, 'read').mockImplementation(
+        async (request: (server: any) => Promise<unknown>) =>
+          request({
+            simulateTransaction: jest.fn().mockResolvedValue({
+              error:
+                'HostError: Error(Contract, #12); XDR: AAAAAgAAAAA=',
+            }),
+          }),
+      );
+
+      let thrown: any;
+      try {
+        await (service as any).simulateContractRead(
+          'verify_confession',
+          StellarSDK.nativeToScVal(Buffer.from('01', 'hex'), {
+            type: 'bytes',
+          }),
+        );
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown?.getStatus()).toBe(503);
+      expect(thrown?.getResponse()).toEqual({
+        code: 'CONTRACT_PAUSED',
+        message:
+          'This action is temporarily unavailable while the contract is paused. Please try again later.',
+        retryable: true,
+      });
+      expect(JSON.stringify(thrown?.getResponse())).not.toContain(
+        'AAAAAgAAAAA=',
+      );
+    });
+
     it('times out a stalled invocation without leaving a timer behind', async () => {
       jest.useFakeTimers();
       jest
