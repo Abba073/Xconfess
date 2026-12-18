@@ -21,6 +21,7 @@
  *   --env <name>           Environment name for evidence label (default: staging)
  *   --commit <sha>         Commit SHA for evidence label (default: GITHUB_SHA or git rev-parse)
  *   --run-id <id>          CI run ID for evidence label (default: GITHUB_RUN_ID or timestamp)
+ *   --artifact-digest <sha256> Artifact SHA-256 digest (default: ARTIFACT_SHA256 env)
  *   --evidence-dir <dir>   Directory to write evidence (default: post-deploy-evidence)
  *   --timeout-ms <n>       Per-request timeout in ms (default: 45000)
  *   --retries <n>          Max attempts per check (default: 5)
@@ -70,6 +71,7 @@ function parseArgs(argv = process.argv.slice(2)) {
     env: 'staging',
     commit: process.env.GITHUB_SHA || '',
     runId: process.env.GITHUB_RUN_ID || `local-${Date.now()}`,
+    artifactDigest: process.env.ARTIFACT_SHA256 || 'unavailable',
     evidenceDir: 'post-deploy-evidence',
     timeoutMs: 45000,
     retries: 5,
@@ -91,6 +93,7 @@ function parseArgs(argv = process.argv.slice(2)) {
       case '--env':           opts.env          = argv[++i]; break;
       case '--commit':        opts.commit       = argv[++i]; break;
       case '--run-id':        opts.runId        = argv[++i]; break;
+      case '--artifact-digest': opts.artifactDigest = argv[++i]; break;
       case '--evidence-dir':  opts.evidenceDir  = argv[++i]; break;
       case '--timeout-ms':    opts.timeoutMs    = Number(argv[++i]); break;
       case '--retries':       opts.retries      = Number(argv[++i]); break;
@@ -208,12 +211,22 @@ function buildEvidenceRecord(opts) {
       environment: opts.env,
       commitSha: opts.commit,
       runId: opts.runId,
+      artifactDigest: normalizeArtifactDigest(opts.artifactDigest),
       deployedBy: process.env.GITHUB_ACTOR || 'local',
       verifiedAt: new Date().toISOString(),
     },
     checks: [],
     summary: { passed: 0, failed: 0, skipped: 0 },
   };
+}
+
+function normalizeArtifactDigest(digest) {
+  const normalized = String(digest || '').trim().replace(/^sha256:/i, '');
+  if (normalized === 'unavailable') return normalized;
+  if (!/^[a-f0-9]{64}$/i.test(normalized)) {
+    throw new Error('Artifact digest must be a 64-character SHA-256 hex value');
+  }
+  return `sha256:${normalized.toLowerCase()}`;
 }
 
 function recordCheck(evidence, name, status, details = {}) {
@@ -242,8 +255,47 @@ function writeEvidence(evidence, opts) {
     return value;
   }, 2);
   fs.writeFileSync(filepath, safe, 'utf8');
+  writeVerificationHistory(evidence, dir);
   console.log(`\nEvidence retained: ${filepath}`);
   return filepath;
+}
+
+function writeVerificationHistory(evidence, evidenceDir) {
+  const historyDir = path.join(evidenceDir, 'history');
+  fs.mkdirSync(historyDir, { recursive: true });
+  const identity = evidence.releaseIdentity;
+  const key = crypto.createHash('sha256')
+    .update(JSON.stringify([
+      identity.environment,
+      identity.commitSha,
+      identity.runId,
+      identity.artifactDigest,
+    ]))
+    .digest('hex');
+  const summary = {
+    releaseIdentity: identity,
+    checks: evidence.checks.map(({ name, status, timestamp }) => ({
+      name,
+      status,
+      timestamp,
+    })),
+    summary: evidence.summary,
+  };
+  const filepath = path.join(historyDir, `${key}.json`);
+  const tmpPath = `${filepath}.tmp`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+  fs.renameSync(tmpPath, filepath);
+
+  const entries = fs.readdirSync(historyDir)
+    .filter((entry) => /^([a-f0-9]{64})\.json$/.test(entry))
+    .map((entry) => ({
+      entry,
+      mtime: fs.statSync(path.join(historyDir, entry)).mtimeMs,
+    }))
+    .sort((a, b) => b.mtime - a.mtime);
+  for (const { entry } of entries.slice(100)) {
+    fs.unlinkSync(path.join(historyDir, entry));
+  }
 }
 
 // ── Checks ────────────────────────────────────────────────────────────────────
@@ -807,6 +859,8 @@ if (require.main === module) {
 module.exports = {
   parseArgs,
   normalizeRegion,
+  normalizeArtifactDigest,
+  writeVerificationHistory,
   checkRegionalSynthetics,
   SYNTHETIC_JOURNEYS,
   REGION_LABEL_RE,

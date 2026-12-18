@@ -14,6 +14,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawnSync } = require('child_process');
+const { normalizeArtifactDigest, writeVerificationHistory } = require('../post-deploy-verify');
 
 const SCRIPT = path.resolve(__dirname, '../post-deploy-verify.js');
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -36,6 +37,45 @@ function runScript(args = [], env = {}) {
 function makeTmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'postdeploy-test-'));
 }
+
+test('artifact digest is normalized and malformed digests are rejected', () => {
+  assert.equal(normalizeArtifactDigest('A'.repeat(64)), `sha256:${'a'.repeat(64)}`);
+  assert.throws(() => normalizeArtifactDigest('sha256:abc'), /64-character SHA-256/);
+});
+
+test('verification history is keyed, bounded in shape, and excludes check details', () => {
+  const tmpDir = makeTmpDir();
+  const evidence = {
+    releaseIdentity: {
+      environment: 'staging',
+      commitSha: 'abc123',
+      runId: 'run-1',
+      artifactDigest: `sha256:${'a'.repeat(64)}`,
+      deployedBy: 'operator',
+      verifiedAt: '2026-01-01T00:00:00.000Z',
+    },
+    checks: [{
+      name: 'backend-readiness',
+      status: 'fail',
+      timestamp: '2026-01-01T00:00:00.000Z',
+      error: 'sensitive detail must not persist',
+    }],
+    summary: { passed: 0, failed: 1, skipped: 0 },
+  };
+  try {
+    writeVerificationHistory(evidence, tmpDir);
+    const historyPath = path.join(tmpDir, 'history', fs.readdirSync(path.join(tmpDir, 'history'))[0]);
+    const history = JSON.parse(fs.readFileSync(historyPath, 'utf8'));
+    assert.equal(history.releaseIdentity.artifactDigest, evidence.releaseIdentity.artifactDigest);
+    assert.deepEqual(history.checks, [{
+      name: 'backend-readiness',
+      status: 'fail',
+      timestamp: '2026-01-01T00:00:00.000Z',
+    }]);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
 
 test('post-deploy-verify exits 1 when backend is unreachable (halt policy)', () => {
   const tmpDir = makeTmpDir();

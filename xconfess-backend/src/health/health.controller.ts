@@ -13,6 +13,7 @@ import { QueueHealthIndicator } from './queue.health';
 import { PostgresHealthIndicator } from './postgres.health';
 import { ReplicaLagHealthIndicator } from './replica-lag.health';
 import { RegionalSyntheticHealthIndicator } from './regional-synthetic.health';
+import { DatabasePoolObservabilityService } from '../database/database-pool-observability.service';
 
 interface SubsystemStatus {
   name: string;
@@ -75,6 +76,7 @@ export class HealthController {
     private readonly email: EmailHealthIndicator,
     private readonly configService: ConfigService,
     private readonly replicaLag: ReplicaLagHealthIndicator,
+    private readonly poolObservability: DatabasePoolObservabilityService,
     @Optional()
     private readonly regionalSynthetic?: RegionalSyntheticHealthIndicator,
   ) {}

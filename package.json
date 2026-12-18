@@ -106,6 +106,7 @@
     "sbom:verify": "node scripts/verify-sbom.js",
     "post-deploy:verify:staging": "node scripts/post-deploy-verify.js --env staging",
     "post-deploy:verify:production": "node scripts/post-deploy-verify.js --env production",
+    "pool:drill": "node scripts/pool-saturation-drill.js",
     "sbom:ci": "npm run sbom:generate && npm run provenance:generate && npm run sbom:verify && npm run provenance:verify"
   },
   "dependencies": {

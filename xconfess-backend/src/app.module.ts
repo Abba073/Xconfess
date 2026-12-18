@@ -63,6 +63,7 @@ import { ResponseSizeInterceptor } from './common/interceptors/response-size.int
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { RateLimitGuard } from './rate-limit/rate-limit.guard';
 import { OpsModule } from './ops/ops.module';
+import { MaintenanceModeGuard } from './ops/maintenance-mode.guard';
 import { TestingFixturesModule } from './testing-fixtures/testing-fixtures.module';
 import { ShutdownCoordinator } from './shutdown/shutdown-coordinator';
 
@@ -205,6 +206,10 @@ import { ShutdownCoordinator } from './shutdown/shutdown-coordinator';
     {
       provide: APP_GUARD,
       useClass: RateLimitGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: MaintenanceModeGuard,
     },
     {
       provide: APP_INTERCEPTOR,
