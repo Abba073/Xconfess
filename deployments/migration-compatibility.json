@@ -1,0 +1,266 @@
+{
+  "schema_version": 1,
+  "migrations": {
+    "20260422000000-add-download-token-to-export-requests.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260423000001-add-idempotency-key-to-confessions.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260423000002-add-request-id-to-audit-logs.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260425000001-add-idempotency-key-to-reports.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260427000001-add-retry-metadata-to-tips.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260427000002-add-processing-lock-to-tips.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260427000003-add-webhook-signature-validation-log.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260527000001-add-idempotency-key-to-tips.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260619000001-add-unique-stellar-tx-hash.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260626000001-add-category-to-confession-drafts.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260628000001-add-threaded-comment-columns.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260721000001-create-confession-idempotency-records.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260723000001-add-audit-report-composite-indexes.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260725000001-backfill-default-key-version.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260725000002-add-unique-idempotency-key-to-tips.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260725000003-add-unique-reaction-constraint.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260726000001-add-tx-finality-and-fee-bump-lineage.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260905000001-create-analytics-events.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20260905000002-create-soroban-event-checkpoints.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261021000001-add-export-privacy-snapshot-version.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261022000001-create-reputation-reconciliation-checkpoints.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261022000002-create-admin-action-approvals.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261119000001-add-admin-support-access-audit-action.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261119000002-add-moderation-governance.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261120000001-add-topics-webhooks-and-search-outbox.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261120000002-add-media-and-notification-digests.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261120000003-create-user-collections.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261120000004-add-publication-outbox-and-analytics-consent.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    },
+    "20261121000001-create-stellar-anchor-proofs.ts": {
+      "risk": "low",
+      "expand": {
+        "application_versions": "*"
+      },
+      "contract": {
+        "application_versions": "*"
+      }
+    }
+  }
+}

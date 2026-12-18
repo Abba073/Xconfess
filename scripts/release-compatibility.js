@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const SUPPORTED_VERSIONS = require('./supported-service-versions');
+const { validate: validateMigrationCompatibility } = require('./validate-migration-compatibility');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUTPUT = path.join(ROOT, 'release-compatibility-report.json');
@@ -302,6 +303,9 @@ function buildReport({
   const apiSnapshot = readJson('scripts/.api-snapshot.json');
   const abiManifest = readJson('deployments/contract-abi-manifest.json');
   const wasmManifest = readJson('deployments/contract-wasm-manifest.json');
+  const migrationCompatibility = validateMigrationCompatibility(ROOT);
+  addCheck(checks, 'migration compatibility metadata declared', migrationCompatibility.ok,
+    migrationCompatibility.ok ? 'Expand and contract phases declared for migrations' : migrationCompatibility.errors.join('; '));
 
   const versions = {
     root: rootPackage.value?.version ?? null,

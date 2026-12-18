@@ -1,0 +1,16 @@
+{
+  "networks": {
+    "testnet": {
+      "abi_sha256": "577bd86d4773ade015a2fc9bc2a7d1a19e27fd7837a285d49fa098ed118d469b",
+      "wasm_sha256": "c62a706fd0e04608172abb86d235dddb64915cb105aa341073b40073590aa856",
+      "approval": "pending",
+      "runbook": "docs/contract-signer-rotation-runbook.md"
+    },
+    "mainnet": {
+      "abi_sha256": "577bd86d4773ade015a2fc9bc2a7d1a19e27fd7837a285d49fa098ed118d469b",
+      "wasm_sha256": "c62a706fd0e04608172abb86d235dddb64915cb105aa341073b40073590aa856",
+      "approval": "pending",
+      "runbook": "docs/contract-signer-rotation-runbook.md"
+    }
+  }
+}

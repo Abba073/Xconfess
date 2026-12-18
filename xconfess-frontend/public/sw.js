@@ -9,6 +9,14 @@ const CONFLICT_STORE = 'sync-conflicts';
 
 const SHELL_URLS = ['/', '/offline', '/manifest.webmanifest'];
 
+function isPublicApiPath(pathname) {
+  return pathname === '/api/confessions'
+    || pathname.startsWith('/api/confessions/')
+    || pathname === '/api/public/traction'
+    || pathname === '/api/trending'
+    || pathname === '/api/analytics/trending';
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
@@ -66,6 +74,10 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.pathname.startsWith('/api/')) {
+    if (!isPublicApiPath(url.pathname) || request.headers.has('Authorization')) {
+      event.respondWith(fetch(request));
+      return;
+    }
     event.respondWith(
       fetch(request)
         .then((response) => {

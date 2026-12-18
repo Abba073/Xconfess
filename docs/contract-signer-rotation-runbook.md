@@ -1,5 +1,11 @@
 # Contract Signer Key Rotation Runbook
 
+Contract release evidence is recorded in
+`deployments/contract-release-evidence.json` and validated with
+`npm run contract-release:evidence`. Testnet and mainnet evidence are separate,
+require ABI/WASM digests, approval evidence, and this runbook reference, and
+must not contain private signing material.
+
 **Scope:** xConfess Soroban smart contracts<br>
 **Audience:** Core maintainers with contract admin access  
 **Related issues:** #117 (emergency pause guard), #123 (admin role transfer timelock), #144 (governance quorum)
