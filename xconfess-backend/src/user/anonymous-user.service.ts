@@ -1,9 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, MoreThan } from 'typeorm';
-import { createHash, createHmac } from 'crypto';
+import { createHmac } from 'crypto';
 import { AnonymousUser } from './entities/anonymous-user.entity';
 import { UserAnonymousUser } from './entities/user-anonymous-link.entity';
 
@@ -48,9 +48,12 @@ export class AnonymousUserService {
     }
 
     const secret = this.configService?.get<string>('app.appSecret');
-    return secret
-      ? createHmac('sha256', secret).update(walletAddress).digest('hex')
-      : createHash('sha256').update(walletAddress).digest('hex');
+    if (!secret) {
+      throw new InternalServerErrorException(
+        'Wallet identity fingerprinting is unavailable',
+      );
+    }
+    return createHmac('sha256', secret).update(walletAddress).digest('hex');
   }
 
   async getOrCreateForUserSession(

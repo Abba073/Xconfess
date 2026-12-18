@@ -3,12 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as nodemailer from 'nodemailer';
+import { User } from '../../user/entities/user.entity';
 import {
   Notification,
   NotificationType,
 } from '../entities/notification.entity';
 import { NotificationPreference } from '../entities/notification-preference.entity';
 import { NotificationJobData } from '../processors/notification.processor';
+import { getNotificationChannelPreferences } from '../notification-channel-preferences';
 
 @Injectable()
 export class EmailNotificationService {
@@ -19,6 +21,8 @@ export class EmailNotificationService {
     private configService: ConfigService,
     @InjectRepository(NotificationPreference)
     private preferenceRepository: Repository<NotificationPreference>,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
   ) {
     this.transporter = nodemailer.createTransport({
       host: this.configService.get<string>('SMTP_HOST'),
@@ -43,39 +47,6 @@ export class EmailNotificationService {
 
   async sendEmail(data: NotificationJobData) {
     const userId = data.userId;
-    const preference = await this.preferenceRepository.findOne({
-      where: { userId },
-    });
-
-    if (
-      !preference ||
-      !preference.enableEmailNotifications ||
-      !preference.emailAddress
-    ) {
-      this.logger.log(`Email notifications disabled for user ${userId}`);
-      return;
-    }
-
-    if (
-      data.type === NotificationType.NEW_MESSAGE &&
-      !preference.emailNewMessage
-    ) {
-      this.logger.log(
-        `New message email notifications disabled for user ${userId}`,
-      );
-      return;
-    }
-
-    if (
-      data.type === NotificationType.MESSAGE_BATCH &&
-      !preference.emailMessageBatch
-    ) {
-      this.logger.log(
-        `Batch message email notifications disabled for user ${userId}`,
-      );
-      return;
-    }
-
     const mockNotification = {
       id: data._meta?.originalJobId || 'job-' + Date.now(),
       type: data.type,
@@ -85,7 +56,51 @@ export class EmailNotificationService {
       metadata: data.metadata,
     } as Notification;
 
+    const preference = await this.preferenceRepository.findOne({
+      where: { userId },
+    });
+    if (
+      !preference ||
+      !preference.enableEmailNotifications ||
+      !preference.emailAddress
+    ) {
+      this.logDiscarded(data.type, 'channel_disabled_or_unconfigured');
+      return;
+    }
+    if (
+      data.type === NotificationType.NEW_MESSAGE &&
+      !preference.emailNewMessage
+    ) {
+      this.logDiscarded(data.type, 'event_disabled');
+      return;
+    }
+    if (
+      data.type === NotificationType.MESSAGE_BATCH &&
+      !preference.emailMessageBatch
+    ) {
+      this.logDiscarded(data.type, 'event_disabled');
+      return;
+    }
+
+    const user = await this.userRepository.findOne({
+      where: { id: Number(userId) },
+    });
+    const channelPreferences = getNotificationChannelPreferences(
+      user?.notificationPreferences,
+      data.type as NotificationType,
+    );
+    if (channelPreferences && !channelPreferences.email) {
+      this.logDiscarded(data.type, 'current_channel_preference_disabled');
+      return;
+    }
+
     await this.sendNotificationEmail(mockNotification, preference.emailAddress);
+  }
+
+  private logDiscarded(type: string, reason: string): void {
+    this.logger.log(
+      `Notification email discarded: type=${type}, reason=${reason}`,
+    );
   }
 
   async sendNotificationEmail(
