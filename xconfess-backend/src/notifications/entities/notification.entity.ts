@@ -55,6 +55,7 @@ export class Notification {
     confessionId?: string;
     mentionedBy?: string;
     sourceEventId?: string;
+    topic?: string;
   };
 
   @Column({ type: 'varchar', length: 255, nullable: true })

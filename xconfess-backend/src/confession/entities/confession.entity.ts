@@ -139,6 +139,18 @@ export class AnonymousConfession {
   @Column({ name: 'publish_timezone', type: 'varchar', length: 64, nullable: true })
   publishTimezone: string | null;
 
+  @Column({
+    name: 'expiry_policy',
+    type: 'varchar',
+    length: 16,
+    default: 'never',
+  })
+  expiryPolicy: 'never' | '24h' | '7d' | '30d';
+
+  @Index()
+  @Column({ name: 'expires_at', type: 'timestamp', nullable: true })
+  expiresAt: Date | null;
+
   @Index({ unique: true })
   @Column({ name: 'share_token', type: 'varchar', length: 64, nullable: true })
   shareToken: string | null;

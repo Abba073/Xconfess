@@ -64,6 +64,16 @@ export class NotificationPreference {
   @Column({ type: 'varchar', nullable: true })
   timezone: string; // e.g., 'America/New_York'
 
+  @Column({
+    name: 'topic_preferences',
+    type: 'jsonb',
+    default: () => "'{}'",
+  })
+  topicPreferences: Record<
+    string,
+    { muted?: boolean; priority?: boolean }
+  >;
+
   @CreateDateColumn()
   createdAt: Date;
 

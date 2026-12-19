@@ -150,6 +150,53 @@ describe('NotificationService', () => {
       expect(queueMock.add).not.toHaveBeenCalled();
     });
 
+    it('suppresses notifications for a muted topic', async () => {
+      preferenceRepoMock.findOne.mockResolvedValue({
+        userId: 'user-1',
+        enableInAppNotifications: true,
+        enableQuietHours: false,
+        topicPreferences: {
+          privacy: { muted: true },
+        },
+      });
+
+      const result = await service.createNotification({
+        userId: 'user-1',
+        type: NotificationType.SYSTEM,
+        title: 'Topic update',
+        message: 'A followed topic changed',
+        metadata: { topic: 'privacy' },
+      });
+
+      expect(result).toBeNull();
+      expect(notificationRepoMock.save).not.toHaveBeenCalled();
+    });
+
+    it('delivers a priority topic notification despite global suppression', async () => {
+      preferenceRepoMock.findOne.mockResolvedValue({
+        userId: 'user-1',
+        enableInAppNotifications: false,
+        enableEmailNotifications: false,
+        enableQuietHours: true,
+        quietHoursStart: '00:00:00',
+        quietHoursEnd: '23:59:59',
+        topicPreferences: {
+          security: { priority: true },
+        },
+      });
+
+      const result = await service.createNotification({
+        userId: 'user-1',
+        type: NotificationType.SYSTEM,
+        title: 'Security update',
+        message: 'A priority topic changed',
+        metadata: { topic: 'security' },
+      });
+
+      expect(result).toEqual(expect.objectContaining({ id: 'notif-1' }));
+      expect(notificationRepoMock.save).toHaveBeenCalled();
+    });
+
     it('should emit queue enqueue metrics when scheduling a notification job', async () => {
       // Arrange
       preferenceRepoMock.findOne.mockResolvedValue({

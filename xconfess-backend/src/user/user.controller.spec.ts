@@ -13,6 +13,7 @@ describe('UserController', () => {
     getDashboardStats: jest.fn(),
     getUserActivitiesList: jest.fn(),
     getUserConfessionsList: jest.fn(),
+    getUserArchive: jest.fn(),
     updateSettings: jest.fn(),
     deleteAccount: jest.fn(),
     getPrivacySettings: jest.fn(),
@@ -51,6 +52,16 @@ describe('UserController', () => {
       controller.getPrivacySettings({ user: { id: 42 } }),
     ).resolves.toBe(result);
     expect(mockUserService.getPrivacySettings).toHaveBeenCalledWith(42);
+  });
+
+  it('loads archive records only for the authenticated account', async () => {
+    const result = { data: [], meta: { total: 0 } };
+    mockUserService.getUserArchive.mockResolvedValue(result);
+
+    await expect(
+      controller.getMyArchive({ user: { id: 42 } }, '2', '5'),
+    ).resolves.toBe(result);
+    expect(mockUserService.getUserArchive).toHaveBeenCalledWith(42, 2, 5);
   });
 
   it('updates privacy only for the authenticated account', async () => {

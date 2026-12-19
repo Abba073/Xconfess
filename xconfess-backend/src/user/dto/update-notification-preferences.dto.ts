@@ -69,6 +69,13 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsString()
   timezone?: string;
+
+  @IsOptional()
+  @IsObject()
+  topicPreferences?: Record<
+    string,
+    { muted?: boolean; priority?: boolean }
+  >;
 }
 
 export class NotificationPreferencesResponse {
@@ -82,4 +89,8 @@ export class NotificationPreferencesResponse {
   quietHoursStart: string | null;
   quietHoursEnd: string | null;
   timezone: string | null;
+  topicPreferences: Record<
+    string,
+    { muted?: boolean; priority?: boolean }
+  >;
 }

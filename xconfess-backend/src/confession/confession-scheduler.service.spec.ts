@@ -89,6 +89,7 @@ describe('ConfessionSchedulerService', () => {
         status: 'published',
         created_at: expect.any(Date),
       });
+
       expect(updateBuilder.where).toHaveBeenCalledWith('id = :id', {
         id: 'conf-1',
       });
@@ -293,6 +294,25 @@ describe('ConfessionSchedulerService', () => {
         order: { publishAt: 'ASC' },
       });
       expect(result).toHaveLength(2);
+    });
+  });
+
+  describe('expireConfessions', () => {
+    it('updates overdue confessions idempotently', async () => {
+      repo.createQueryBuilder.mockReset();
+      repo.createQueryBuilder.mockReturnValue(updateBuilder);
+      updateBuilder.execute.mockResolvedValue({ affected: 2 });
+
+      await service.expireConfessions();
+
+      expect(updateBuilder.set).toHaveBeenCalledWith({ status: 'expired' });
+      expect(updateBuilder.where).toHaveBeenCalledWith(
+        'expiresAt <= :now',
+        { now: fixedNow },
+      );
+      expect(updateBuilder.andWhere).toHaveBeenCalledWith(
+        "status != 'expired'",
+      );
     });
   });
 

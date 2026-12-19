@@ -172,6 +172,7 @@ export interface CreateConfessionParams {
   title?: string;
   gender?: string | null;
   stellarTxHash?: string | null;
+  expiry?: "never" | "24h" | "7d" | "30d";
 }
 
 export type CreateConfessionResponse =
@@ -203,6 +204,7 @@ export async function createConfession(
         title: params.title,
         gender: params.gender,
         stellarTxHash: params.stellarTxHash,
+        expiry: params.expiry ?? "never",
       }),
       signal,
     });

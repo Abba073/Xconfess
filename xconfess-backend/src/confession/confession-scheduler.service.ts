@@ -6,6 +6,7 @@ import { AnonymousConfession } from './entities/confession.entity';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import { CLOCK, Clock, systemClock } from '../common/clock';
+import { CacheService } from '../cache/cache.service';
 
 @Injectable()
 export class ConfessionSchedulerService {
@@ -16,7 +17,33 @@ export class ConfessionSchedulerService {
     private confessionRepository: Repository<AnonymousConfession>,
     private readonly dataSource: DataSource,
     @Optional() @Inject(CLOCK) private readonly clock: Clock = systemClock,
+    @Optional() private readonly cacheService?: CacheService,
   ) {}
+
+  @Cron(CronExpression.EVERY_MINUTE)
+  async expireConfessions() {
+    const now = this.clock.now();
+    await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(AnonymousConfession);
+      await repo
+        .createQueryBuilder()
+        .update(AnonymousConfession)
+        .set({ status: 'expired' })
+        .where('expiresAt <= :now', { now })
+        .andWhere("status != 'expired'")
+        .execute();
+    });
+    await Promise.all([
+      this.cacheService?.invalidateSegment(
+        'confessions',
+        'confession expiry transition',
+      ),
+      this.cacheService?.invalidateSegment(
+        'confession',
+        'confession expiry transition',
+      ),
+    ]);
+  }
 
   @Cron(CronExpression.EVERY_MINUTE)
   async publishScheduledConfessions() {

@@ -33,7 +33,12 @@ import { clearPendingConfession } from "@/app/lib/utils/pendingConfession";
 import { useMaintenanceMode } from "@/app/components/common/MaintenanceModeProvider";
 
 interface EnhancedConfessionFormProps {
-  onSubmit?: (data: ConfessionFormData & { stellarTxHash?: string }) => void;
+  onSubmit?: (
+    data: ConfessionFormData & {
+      stellarTxHash?: string;
+      expiry?: "never" | "24h" | "7d" | "30d";
+    },
+  ) => void;
   className?: string;
 }
 
@@ -104,6 +109,9 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
   const [gender, setGender] = useState<Gender | undefined>();
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [enableStellarAnchor, setEnableStellarAnchor] = useState(false);
+  const [expiry, setExpiry] = useState<
+    "never" | "24h" | "7d" | "30d"
+  >("never");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [stellarTxHash, setStellarTxHash] = useState<string | null>(null);
@@ -135,6 +143,7 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
     setBody("");
     setGender(undefined);
     setEnableStellarAnchor(false);
+    setExpiry("never");
     setErrors({});
     setSubmitError(null);
     setCanRetrySubmission(false);
@@ -216,6 +225,7 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
       body,
       gender: gender ?? null,
       enableStellarAnchor,
+      expiry,
       publicKey,
     });
     let submissionIdentity = submissionIdentityRef.current;
@@ -252,6 +262,7 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
           message: body,
           gender,
           stellarTxHash: txHash,
+          expiry,
         },
         {
           headers: {
@@ -286,6 +297,7 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
     setBody("");
     setGender(undefined);
     setEnableStellarAnchor(false);
+    setExpiry("never");
     setErrors({});
     setSubmitError(null);
     setCanRetrySubmission(false);
@@ -307,6 +319,7 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
       body,
       gender,
       enableStellarAnchor,
+      expiry,
       stellarTxHash: txHash,
     });
   };
@@ -563,6 +576,33 @@ export const EnhancedConfessionForm: React.FC<EnhancedConfessionFormProps> = ({
               ))}
             </div>
           </fieldset>
+
+          <div>
+            <label
+              htmlFor="confession-expiry"
+              className="mb-2 block text-sm font-medium text-[var(--foreground)]"
+            >
+              Expiry
+            </label>
+            <select
+              id="confession-expiry"
+              value={expiry}
+              onChange={(event) =>
+                setExpiry(
+                  event.target.value as "never" | "24h" | "7d" | "30d",
+                )
+              }
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm"
+            >
+              <option value="never">Never expires</option>
+              <option value="24h">Expire after 24 hours</option>
+              <option value="7d">Expire after 7 days</option>
+              <option value="30d">Expire after 30 days</option>
+            </select>
+            <p className="mt-2 text-xs text-[var(--secondary)]">
+              Expired confessions are removed from public feeds and search.
+            </p>
+          </div>
 
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4">
             <StellarAnchorToggle

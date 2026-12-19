@@ -1,0 +1,45 @@
+import { NextRequest } from "next/server";
+import { resolveBackendRoute } from "@/app/lib/api/proxy";
+import { createApiErrorResponse } from "@/lib/apiErrorHandler";
+
+export async function GET(request: NextRequest) {
+  const correlationId =
+    request.headers.get("X-Correlation-ID") || "unknown";
+
+  try {
+    const { searchParams } = new URL(request.url);
+    const qs = searchParams.toString();
+    const backend = resolveBackendRoute(
+      request,
+      `/users/me/archive${qs ? `?${qs}` : ""}`,
+    );
+    const response = await fetch(backend.url, {
+      method: "GET",
+      headers: {
+        "X-Correlation-ID": correlationId,
+        cookie: request.headers.get("cookie") || "",
+      },
+    });
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      return createApiErrorResponse(errData, {
+        status: response.status,
+        upstreamResponse: response,
+        correlationId,
+        route: "GET /api/users/archive",
+      });
+    }
+
+    return new Response(await response.text(), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  } catch (error) {
+    return createApiErrorResponse(error, {
+      status: 500,
+      correlationId,
+      route: "GET /api/users/archive",
+    });
+  }
+}

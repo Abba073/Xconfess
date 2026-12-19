@@ -66,4 +66,13 @@ export class CreateConfessionDto {
   @IsString()
   @MaxLength(64)
   seriesHandle?: string;
+
+  @ApiPropertyOptional({
+    enum: ['never', '24h', '7d', '30d'],
+    description: 'How long this confession remains publicly visible.',
+    default: 'never',
+  })
+  @IsOptional()
+  @IsEnum(['never', '24h', '7d', '30d'])
+  expiry?: 'never' | '24h' | '7d' | '30d';
 }

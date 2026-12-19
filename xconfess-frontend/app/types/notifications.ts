@@ -41,6 +41,10 @@ export interface NotificationPreferences {
   follow: boolean;
   emailNotifications: boolean;
   pushNotifications: boolean;
+  topicPreferences?: Record<
+    string,
+    { muted?: boolean; priority?: boolean }
+  >;
 }
 
 export interface NotificationFilter {

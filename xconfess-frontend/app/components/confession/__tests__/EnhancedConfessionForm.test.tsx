@@ -181,6 +181,37 @@ describe("EnhancedConfessionForm", () => {
     );
   });
 
+  it("keeps the selected expiry after a transient submission failure", async () => {
+    (useStellarWallet as jest.Mock).mockReturnValue({
+      anchor: jest.fn(),
+      isAvailable: true,
+      isConnected: true,
+      publicKey: "GTESTWALLET",
+      isLoading: false,
+      error: null,
+      connect: jest.fn(),
+    });
+    (apiClient.post as jest.Mock).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 503, data: {} },
+    });
+
+    const user = userEvent.setup();
+    renderComposer();
+    await user.type(
+      screen.getByRole("textbox", { name: /^confession/i }),
+      "A valid confession body.",
+    );
+    await user.selectOptions(screen.getByLabelText("Expiry"), "7d");
+    await user.click(screen.getByRole("button", { name: /publish confession/i }));
+
+    expect(await screen.findByText(/temporarily unavailable/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Expiry")).toHaveValue("7d");
+    expect((apiClient.post as jest.Mock).mock.calls[0][1]).toEqual(
+      expect.objectContaining({ expiry: "7d" }),
+    );
+  });
+
   it("does not offer an automatic retry for terminal validation failures", async () => {
     (useStellarWallet as jest.Mock).mockReturnValue({
       anchor: jest.fn(),

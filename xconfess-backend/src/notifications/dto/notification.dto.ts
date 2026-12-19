@@ -87,6 +87,13 @@ export class UpdateNotificationPreferenceDto {
   @IsOptional()
   @IsString()
   timezone?: string;
+
+  @IsOptional()
+  @IsObject()
+  topicPreferences?: Record<
+    string,
+    { muted?: boolean; priority?: boolean }
+  >;
 }
 
 export class NotificationQueryDto {

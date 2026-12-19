@@ -139,6 +139,7 @@ export class ConfessionController {
         gender: (dto as any).gender ?? null,
         tags: (dto as any).tags ?? null,
         stellarTxHash: (dto as any).stellarTxHash ?? null,
+        expiry: (dto as any).expiry ?? 'never',
       });
 
       const check = await this.idempotencyService.check(idempotencyKey, payloadHash);

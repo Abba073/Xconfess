@@ -51,6 +51,8 @@ type ProfileSummary = {
       createdAt: string;
       isAnchored: boolean;
       stellarTxHash?: string | null;
+      expiryPolicy: "never" | "24h" | "7d" | "30d";
+      expiresAt: string | null;
     }[];
     meta: {
       total: number;
@@ -229,6 +231,13 @@ export default function ProfilePage() {
                           Anchored
                         </span>
                       )}
+                      {confession.expiryPolicy === "never" ? (
+                        <span>Never expires</span>
+                      ) : confession.expiresAt ? (
+                        <span>
+                          Expires {formatDate(new Date(confession.expiresAt))}
+                        </span>
+                      ) : null}
                     </div>
                     <p className="line-clamp-3 text-sm leading-6 text-zinc-800 dark:text-zinc-200">
                       {confession.message}

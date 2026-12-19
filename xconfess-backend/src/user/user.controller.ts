@@ -140,6 +140,20 @@ export class UserController {
     return this.userService.getProfileSummary(userId);
   }
 
+  @Get('me/archive')
+  async getMyArchive(
+    @Req() req: any,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const userId = Number(req.user?.id ?? req.user?.sub);
+    return this.userService.getUserArchive(
+      userId,
+      page ? parseInt(page, 10) : 1,
+      limit ? parseInt(limit, 10) : 10,
+    );
+  }
+
   /** Get authenticated user's dashboard stats */
   @Get('stats')
   async getMyStats(@Req() req: any) {
